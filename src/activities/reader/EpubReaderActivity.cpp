@@ -3558,7 +3558,8 @@ void EpubReaderActivity::loop() {
   if (ReaderDetour::takeReturnRequest()) {
     // Back is still held: keep this hold from also running the long-press action.
     longPressBackHandled = true;
-    returnFromDetour();
+    if (!detourReturnDone) returnFromDetour();
+    detourReturnDone = false;
     return;
   }
   if (mappedInput.hasPendingActivity() || RenderLock::peek()) statsSaveDelay.defer(millis());
@@ -6471,6 +6472,16 @@ void EpubReaderActivity::armJumpReturn() {
   if (jumpReturn.valid) {
     LOG_INF("ERS", "Jump: Back returns to spine %d page %d", jumpReturn.spineIndex, jumpReturn.page);
   }
+}
+
+void EpubReaderActivity::beforeChildResult() {
+  // Back was held on a detour screen: move to the reading page now, so the
+  // page the detour started on is never drawn in between.
+  if (!ReaderDetour::returnRequested() || detourReturnDone) return;
+  detourReturnDone = true;
+  longPressBackHandled = true;
+  LOG_INF("ERS", "Detour closed with Back held; returning to the reading page");
+  returnFromDetour();
 }
 
 void EpubReaderActivity::returnFromDetour() {

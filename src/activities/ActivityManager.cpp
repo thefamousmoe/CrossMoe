@@ -682,6 +682,10 @@ void ActivityManager::processPendingActivities() {
 
         if (closedFrontlightPanel) currentActivity->onFrontlightPanelClosed();
 
+        // The parent may need the render lock itself (for example to move to
+        // another page), so release ours first. unlock() is idempotent.
+        lock.unlock();
+        currentActivity->beforeChildResult();
         // Handle result if necessary
         if (currentActivity->resultHandler) {
           // Move it here to avoid the case where handler calling another startActivityForResult()

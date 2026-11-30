@@ -48,6 +48,9 @@ class Activity {
   virtual void onEnter();
   virtual void onExit();
   virtual void prepareForSleep() {}
+  // Runs when a screen this one opened closes, before its result handler and
+  // before this screen is redrawn.
+  virtual void beforeChildResult() {}
   virtual void loop() {}
 
   virtual void render(RenderLock&&) {}

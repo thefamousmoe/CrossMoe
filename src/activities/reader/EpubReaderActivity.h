@@ -322,6 +322,8 @@ class EpubReaderActivity final : public Activity {
   bool spotReturnBackIgnored() const;
   // Leave a search match or jump landing page for the page reading started from.
   void returnFromDetour();
+  bool detourReturnDone = false;  // returned before the child result handler ran
+  void beforeChildResult() override;
   unsigned long searchJumpMs = 0;
   ReaderDrawerState touchReaderDrawerState{};
 #if CROSSINK_APP_CAP_TOUCH
