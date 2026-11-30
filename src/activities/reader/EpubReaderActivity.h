@@ -313,6 +313,7 @@ class EpubReaderActivity final : public Activity {
   // the next page turn (see pageTurn()), Back returns here.
   ReadingSpot jumpReturn;
   bool deferredJumpReturn = false;  // Back pressed while the page was still being built
+  bool deferredSearchBack = false;  // Back pressed on a search match while its page was still being built
   unsigned long searchJumpMs = 0;
   ReaderDrawerState touchReaderDrawerState{};
 #if CROSSINK_APP_CAP_TOUCH

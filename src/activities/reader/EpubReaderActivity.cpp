@@ -3641,6 +3641,17 @@ void EpubReaderActivity::loop() {
     }
   }
 
+  if (deferredSearchBack && !RenderLock::peek()) {
+    deferredSearchBack = false;
+    if (!(mappedInput.isPressed(MappedInputManager::Button::Back) &&
+          mappedInput.getHeldTime() >= ReaderUtils::GO_HOME_MS) &&
+        searchHighlightActive) {
+      LOG_INF("ERS", "Search: Back after the match page finished; showing results");
+      openSearchResultsList();
+      return;
+    }
+  }
+
   if (deferredFootnoteBackDepth > 0) {
     // A new explicit long Back shortcut keeps its ordinary priority.
     if (mappedInput.isPressed(MappedInputManager::Button::Back) &&
@@ -3658,6 +3669,13 @@ void EpubReaderActivity::loop() {
     // cancelling the build and leaving the book.
     if (jumpReturn.valid && !longPressBackHandled) {
       deferredJumpReturn = true;
+      automaticPageTurnActive = false;
+      return;
+    }
+    // Same while stepping through search matches: Back still means "results
+    // list", not "cancel and leave the book".
+    if (searchHighlightActive && !longPressBackHandled) {
+      deferredSearchBack = true;
       automaticPageTurnActive = false;
       return;
     }

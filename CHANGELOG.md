@@ -1,3 +1,9 @@
+## [Unreleased]
+
+### Fixed
+
+- Search Book: pressing Back right after Next or Prev, while the next match's page is still loading, now opens the results list instead of leaving the book for Home.
+
 ## [CrossMoe 1.2.0] - 2026-11-28
 
 ### Added
