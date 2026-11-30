@@ -1321,6 +1321,7 @@ std::string trimSearchText(const std::string& raw) {
 }  // namespace
 
 void DictionaryWordSelectActivity::loop() {
+  if (finishForReaderDetourHold()) return;  // Back held: straight back to the reading page
   if (ignoreInitialBackRelease_) {
     if (mappedInput.wasReleased(MappedInputManager::Button::Back) ||
         !mappedInput.isPressed(MappedInputManager::Button::Back)) {

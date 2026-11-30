@@ -297,6 +297,20 @@ of leaving the book. Turn the page forward or back instead and the reader takes
 it that you are reading on from there: Back works as usual again. Jumping again from the page you landed on still
 returns to where you first started.
 
+### Hold Back to get back to your page
+
+On any detour from an EPUB, **hold Back** for about a second to go straight
+back to the page you were reading:
+
+- the bookmark list, Select Chapter, Go to %, or the reader menu;
+- the Search Book results list, or a search match: you return to the page where
+  you started the search, skipping the results list;
+- a page a jump landed on, or Zoom Image on a map you jumped to, so there is no
+  need to press Back several times.
+
+While simply reading, holding Back still does what it is set to do under
+**Settings > Controls** (Go Home by default).
+
 ## Guide Dots
 
 Guide Dots adds small dots between words. The idea comes from speed-reading guidance where focusing on the space between words can help peripheral vision pick up more of the surrounding text.

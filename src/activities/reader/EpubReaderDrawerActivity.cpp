@@ -2879,6 +2879,7 @@ void EpubReaderDrawerActivity::renderPreviewWithAntiAliasing(const int previewFo
 }
 
 void EpubReaderDrawerActivity::loop() {
+  if (finishForReaderDetourHold()) return;  // Back held: straight back to the reading page
 #if CROSSINK_SCALABLE_FONTS
   if (ttfResetPopup.handleInput(mappedInput, [this] { requestUpdate(); })) {
     if (!ttfResetPopup.isActive()) {

@@ -1,5 +1,9 @@
 ## [CrossMoe 1.2.1] - 2026-11-29
 
+### Added
+
+- Hold Back on a detour from an EPUB (bookmarks, chapters, Go to %, the reader menu, Search Book results or a match, Zoom Image, or a page a jump landed on) to go straight back to the page you were reading. Holding Back while simply reading still does its usual long-press action.
+
 ### Changed
 
 - The bookmark list shows how far into the whole book each bookmark is, instead of how far into its chapter (two map pages in a short "Maps" section used to show 0% and 50%).

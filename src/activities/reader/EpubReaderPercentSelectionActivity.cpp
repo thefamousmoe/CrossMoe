@@ -264,6 +264,7 @@ void EpubReaderPercentSelectionActivity::confirm() {
 }
 
 void EpubReaderPercentSelectionActivity::loop() {
+  if (finishForReaderDetourHold()) return;  // Back held: straight back to the reading page
   // Touch goes through the FreeInkApp: render() registered the keypad grid and its
   // backspace icon. Runs before the Back handler for the same reason as elsewhere in
   // this codebase: a release routed to a UI control must not also read as a gesture.

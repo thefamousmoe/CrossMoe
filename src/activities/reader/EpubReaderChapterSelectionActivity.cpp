@@ -83,6 +83,7 @@ void EpubReaderChapterSelectionActivity::onRowEvent(const fui::ActionEvent& even
 }
 
 void EpubReaderChapterSelectionActivity::loop() {
+  if (finishForReaderDetourHold()) return;  // Back held: straight back to the reading page
   // A held side shortcut opens this list before its release. Keep that hold
   // from scrolling the new list or selecting a different chapter.
   if (InputReleaseGuard::consumeInitialRelease(mappedInput, MappedInputManager::Button::Up, ignoreInitialUpRelease) ||

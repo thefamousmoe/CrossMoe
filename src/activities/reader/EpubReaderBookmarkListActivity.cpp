@@ -105,6 +105,7 @@ void EpubReaderBookmarkListActivity::onRowEvent(const fui::ActionEvent& event, v
 }
 
 void EpubReaderBookmarkListActivity::loop() {
+  if (finishForReaderDetourHold()) return;  // Back held: straight back to the reading page
   RenderLock lock(*this);
   if (confirmPopup.handleInput(mappedInput, [this] { requestUpdate(); })) return;
   if (confirmingDelete) {

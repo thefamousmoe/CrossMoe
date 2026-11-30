@@ -6,6 +6,8 @@
 #include "GlobalActions.h"
 #include "KOReaderCredentialStore.h"
 #include "reader/EpubReaderMenuModel.h"
+#include "reader/ReaderDetour.h"
+#include "reader/ReaderUtils.h"
 
 void Activity::onEnter() {
   LOG_DBG("ACT", "Entering activity: %s", name.c_str());
@@ -34,6 +36,28 @@ void Activity::setResult(ActivityResult&& result) { this->result = std::move(res
 void Activity::finishAfterBackPress() {
   mappedInput.suppressNextBackRelease();
   finish();
+}
+
+bool Activity::finishForReaderDetourHold() {
+  if (!ReaderDetour::readerOpen()) return false;
+  const bool backDown = mappedInput.isPressed(MappedInputManager::Button::Back);
+  if (!detourHoldChecked) {
+    detourHoldChecked = true;
+    detourHoldBlocked = backDown;
+  } else if (detourHoldBlocked && !backDown) {
+    detourHoldBlocked = false;
+  }
+  const bool held = !detourHoldBlocked && backDown && mappedInput.getHeldTime() >= ReaderUtils::GO_HOME_MS;
+  if (!held && !ReaderDetour::returnRequested()) return false;
+  if (held && !ReaderDetour::returnRequested()) {
+    LOG_INF("ACT", "%s: Back held, returning to the reading page", name.c_str());
+    ReaderDetour::requestReturn();
+  }
+  ActivityResult cancelled;
+  cancelled.isCancelled = true;
+  setResult(std::move(cancelled));
+  finishAfterBackPress();
+  return true;
 }
 
 void Activity::finish() { activityManager.popActivity(); }

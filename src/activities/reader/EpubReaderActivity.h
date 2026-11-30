@@ -320,6 +320,8 @@ class EpubReaderActivity final : public Activity {
   std::atomic<bool> spotReturnLanding{false};
   unsigned long spotReturnStartedMs = 0;
   bool spotReturnBackIgnored() const;
+  // Leave a search match or jump landing page for the page reading started from.
+  void returnFromDetour();
   unsigned long searchJumpMs = 0;
   ReaderDrawerState touchReaderDrawerState{};
 #if CROSSINK_APP_CAP_TOUCH

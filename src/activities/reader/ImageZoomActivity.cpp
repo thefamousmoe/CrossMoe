@@ -151,6 +151,7 @@ void ImageZoomActivity::close() {
 }
 
 void ImageZoomActivity::loop() {
+  if (finishForReaderDetourHold()) return;  // Back held: straight back to the reading page
   Activity::loop();
 
   if (mappedInput.wasReleased(MappedInputManager::Button::Back)) {

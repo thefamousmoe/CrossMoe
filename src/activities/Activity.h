@@ -32,6 +32,14 @@ class Activity {
   // Use when a screen exits on Back press instead of Back release so the
   // parent screen does not also receive the held button's release.
   void finishAfterBackPress();
+  // For screens opened from an open EPUB: when Back has been held (or a screen
+  // above asked for it), finish as cancelled so the reader returns to its page.
+  // Call first in loop(); returns true when the screen is closing.
+  bool finishForReaderDetourHold();
+  // A Back hold already in progress when the screen opened (for example a
+  // long-press shortcut that opened it) does not count until Back is released.
+  bool detourHoldChecked = false;
+  bool detourHoldBlocked = false;
 
  public:
   explicit Activity(std::string name, GfxRenderer& renderer, MappedInputManager& mappedInput)

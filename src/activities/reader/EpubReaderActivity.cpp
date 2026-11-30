@@ -71,6 +71,7 @@
 #include "QrDisplayActivity.h"
 #include "QuickActions.h"
 #include "ReaderAutoRotate.h"
+#include "ReaderDetour.h"
 #include "ReaderFontLoading.h"
 #include "ReaderRefreshScope.h"
 #include "ReaderRuling.h"
@@ -2709,6 +2710,7 @@ bool EpubReaderActivity::usesMenuButtonOrientation() const {
 
 void EpubReaderActivity::onEnter() {
   Activity::onEnter();
+  ReaderDetour::setReaderOpen(true);
   ReaderAutoRotate::onReaderEnter();
   pageLoadRetryCount = 0;
   touchReaderDrawerState = initialReaderDrawerState(mappedInput.hasTouchHardware());
@@ -2884,6 +2886,7 @@ void EpubReaderActivity::onEnter() {
 }
 
 void EpubReaderActivity::onExit() {
+  ReaderDetour::setReaderOpen(false);
   endSearchMode();
   sdFontSystem.setContentSizeScales({512, 192});
   sdFontSystem.setSettingsPersistenceCallback(nullptr, nullptr);
@@ -2963,6 +2966,8 @@ void EpubReaderActivity::onExit() {
 }
 
 void EpubReaderActivity::openReaderMenu() {
+  // Back was held on a screen opened from the menu: go to the page, not the menu.
+  if (ReaderDetour::returnRequested()) return;
   clearPendingManualPageTurns();
   int chapterPage = 0;
   int chapterPageCount = 0;
@@ -3550,6 +3555,12 @@ void EpubReaderActivity::flushPendingSyncMark() {
 }
 
 void EpubReaderActivity::loop() {
+  if (ReaderDetour::takeReturnRequest()) {
+    // Back is still held: keep this hold from also running the long-press action.
+    longPressBackHandled = true;
+    returnFromDetour();
+    return;
+  }
   if (mappedInput.hasPendingActivity() || RenderLock::peek()) statsSaveDelay.defer(millis());
   pluginEvents.pollWhenIdle(getCurrentBookPath());
   flushPendingSyncMark();
@@ -4013,6 +4024,14 @@ void EpubReaderActivity::loop() {
   if (!longPressBackHandled && mappedInput.isPressed(MappedInputManager::Button::Back) &&
       mappedInput.getHeldTime() >= ReaderUtils::GO_HOME_MS) {
     longPressBackHandled = true;
+    // On a detour page (a search match or a page a jump landed on), holding
+    // Back goes straight back to where you were reading instead.
+    if ((searchHighlightActive && searchOrigin.valid) || jumpReturnShowing()) {
+      mappedInput.suppressNextBackRelease();
+      LOG_INF("ERS", "Back held on a detour page; returning to the reading page");
+      returnFromDetour();
+      return;
+    }
     const auto action = static_cast<CrossPointSettings::LONG_PRESS_MENU_ACTION>(SETTINGS.longPressBackAction);
     if (action == CrossPointSettings::LONG_MENU_CREATE_CLIPPING) {
       startClipSelection(nullptr, /*ignoreInitialBackRelease=*/true);
@@ -6451,6 +6470,17 @@ void EpubReaderActivity::armJumpReturn() {
   deferredJumpReturn = false;
   if (jumpReturn.valid) {
     LOG_INF("ERS", "Jump: Back returns to spine %d page %d", jumpReturn.spineIndex, jumpReturn.page);
+  }
+}
+
+void EpubReaderActivity::returnFromDetour() {
+  if (searchHighlightActive && searchOrigin.valid) {
+    returnToSearchOrigin();
+    endSearchMode();
+  } else if (jumpReturnShowing()) {
+    returnFromJump();
+  } else {
+    requestUpdate();  // already on the reading page; redraw it
   }
 }
 

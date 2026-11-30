@@ -195,6 +195,7 @@ void BookSearchActivity::onRowEvent(const fui::ActionEvent& event, void* user) {
 }
 
 void BookSearchActivity::loop() {
+  if (finishForReaderDetourHold()) return;  // Back held: straight back to the reading page
   if (state == State::Searching) {
     // Checked between chapters: hold Back for a moment to stop a long search.
     if (mappedInput.wasReleased(MappedInputManager::Button::Back) ||
