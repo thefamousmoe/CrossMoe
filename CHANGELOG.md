@@ -3,6 +3,7 @@
 ### Fixed
 
 - Search Book: pressing Back right after Next or Prev, while the next match's page is still loading, now opens the results list instead of leaving the book for Home.
+- Back no longer leaves the book while the reader is still returning you to your starting page (after Back from the search results list, or Back after a bookmark, chapter or Go to % jump). The old screen stays up while a long chapter is laid out, and a Back pressed then used to cancel and go Home; it is now ignored until the page appears.
 
 ## [CrossMoe 1.2.0] - 2026-11-28
 

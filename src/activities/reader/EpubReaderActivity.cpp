@@ -3672,6 +3672,13 @@ void EpubReaderActivity::loop() {
       automaticPageTurnActive = false;
       return;
     }
+    // Still on the way back to the starting page (the old screen is showing):
+    // ignore the press instead of cancelling the build and leaving the book.
+    if (spotReturnBackIgnored() && !longPressBackHandled) {
+      LOG_INF("ERS", "Back ignored: still returning to the starting page");
+      automaticPageTurnActive = false;
+      return;
+    }
     // Same while stepping through search matches: Back still means "results
     // list", not "cancel and leave the book".
     if (searchHighlightActive && !longPressBackHandled) {
@@ -4027,6 +4034,10 @@ void EpubReaderActivity::loop() {
     // landed on: go back. Turning the page there clears jumpReturn (pageTurn()).
     if (jumpReturnShowing()) {
       returnFromJump();
+      return;
+    }
+    if (spotReturnBackIgnored()) {
+      LOG_INF("ERS", "Back ignored: starting page not drawn yet");
       return;
     }
     const int depth = footnoteDepth.load(std::memory_order_relaxed);
@@ -6402,6 +6413,8 @@ void EpubReaderActivity::returnToReadingSpot(const ReadingSpot& spot) {
   if (!spot.valid) return;
   const ReadingSpot origin = spot;  // the caller's copy may be cleared below
   RenderLock lock(*this);
+  spotReturnStartedMs = millis();
+  spotReturnLanding.store(true, std::memory_order_relaxed);
   clearPendingManualPageTurns();
   clearFootnotePreviewState();
   pendingAnchor.clear();
@@ -6439,6 +6452,12 @@ void EpubReaderActivity::armJumpReturn() {
   if (jumpReturn.valid) {
     LOG_INF("ERS", "Jump: Back returns to spine %d page %d", jumpReturn.spineIndex, jumpReturn.page);
   }
+}
+
+bool EpubReaderActivity::spotReturnBackIgnored() const {
+  // A safety limit so a page that never draws cannot trap Back for good.
+  constexpr unsigned long kMaxLandingMs = 30000;
+  return spotReturnLanding.load(std::memory_order_relaxed) && millis() - spotReturnStartedMs < kMaxLandingMs;
 }
 
 bool EpubReaderActivity::jumpReturnShowing() const {
@@ -8313,11 +8332,13 @@ void EpubReaderActivity::render(RenderLock&& lock) {
       openingFeedback.finish();
       GUI.drawPopup(renderer, renderer.isSdCardFont(renderFontId) ? tr(STR_MEMORY_ERROR) : tr(STR_PAGE_LOAD_ERROR));
       pageBufferStale.store(false, std::memory_order_relaxed);
+      spotReturnLanding.store(false, std::memory_order_relaxed);
       automaticPageTurnActive = false;
       showPendingSyncSaveError();
       return;
     }
     pageBufferStale.store(false, std::memory_order_relaxed);
+    spotReturnLanding.store(false, std::memory_order_relaxed);
     lastRenderCompleteMs = millis();
 #if CROSSINK_SCALABLE_FONTS
     idleTtfSection = section.get();

@@ -314,6 +314,12 @@ class EpubReaderActivity final : public Activity {
   ReadingSpot jumpReturn;
   bool deferredJumpReturn = false;  // Back pressed while the page was still being built
   bool deferredSearchBack = false;  // Back pressed on a search match while its page was still being built
+  // Set while returning to a saved spot (search start, jump return) until that
+  // page is drawn: the old screen is still showing, so a short Back must not
+  // cancel the build and leave the book. Written by the render task.
+  std::atomic<bool> spotReturnLanding{false};
+  unsigned long spotReturnStartedMs = 0;
+  bool spotReturnBackIgnored() const;
   unsigned long searchJumpMs = 0;
   ReaderDrawerState touchReaderDrawerState{};
 #if CROSSINK_APP_CAP_TOUCH
