@@ -1,4 +1,4 @@
-## [Unreleased]
+## [CrossMoe 1.2.1] - 2026-11-29
 
 ### Fixed
 
