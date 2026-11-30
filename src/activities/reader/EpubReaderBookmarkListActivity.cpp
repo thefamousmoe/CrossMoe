@@ -1,5 +1,7 @@
 #include "EpubReaderBookmarkListActivity.h"
 
+#include <Epub.h>
+
 #include <GfxRenderer.h>
 #include <I18n.h>
 
@@ -20,9 +22,11 @@ constexpr fui::ActionId ACTION_ROW = 1;
 constexpr fui::ActionId ACTION_DELETE = 2;
 }  // namespace
 
-EpubReaderBookmarkListActivity::EpubReaderBookmarkListActivity(GfxRenderer& renderer, MappedInputManager& mappedInput)
+EpubReaderBookmarkListActivity::EpubReaderBookmarkListActivity(GfxRenderer& renderer, MappedInputManager& mappedInput,
+                                                               std::shared_ptr<Epub> epub)
     : Activity("EpubReaderBookmarkList", renderer, mappedInput),
       bookmarks(BOOKMARKS.getBookmarks()),
+      epub(std::move(epub)),
       uiTarget(makeUiTarget(renderer)),
       app(uiTarget, uiTarget.deviceContext()) {}
 
@@ -178,8 +182,11 @@ void EpubReaderBookmarkListActivity::provideRow(void* user, const uint16_t index
   auto* self = static_cast<EpubReaderBookmarkListActivity*>(user);
   if (index >= self->bookmarks.size()) return;
   const Bookmark& bookmark = self->bookmarks[index];
-  snprintf(self->rowProgress, sizeof(self->rowProgress), "%d%%",
-           static_cast<int>(std::lround(bookmark.progress * 100.0)));
+  // Whole-book percent when the book is loaded; otherwise the saved spot
+  // within its chapter.
+  const float shown =
+      self->epub ? self->epub->calculateProgress(bookmark.spineIndex, bookmark.progress) : bookmark.progress;
+  snprintf(self->rowProgress, sizeof(self->rowProgress), "%d%%", static_cast<int>(std::lround(shown * 100.0)));
   item.label = bookmark.snippet[0] != '\0'
                    ? bookmark.snippet
                    : (bookmark.chapterTitle[0] != '\0' ? bookmark.chapterTitle : tr(STR_UNKNOWN_CHAPTER));

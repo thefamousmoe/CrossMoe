@@ -4,6 +4,7 @@
 #include <FreeInkUIGfxRenderer.h>
 
 #include <atomic>
+#include <memory>
 #include <vector>
 
 #include "../Activity.h"
@@ -12,9 +13,14 @@
 #include "components/SwipeDeleteRow.h"
 #include "util/ButtonNavigator.h"
 
+class Epub;
+
 class EpubReaderBookmarkListActivity final : public Activity {
  public:
-  EpubReaderBookmarkListActivity(GfxRenderer& renderer, MappedInputManager& mappedInput);
+  // epub, when given, lets rows show whole-book percentages instead of
+  // how far each bookmark is into its chapter.
+  EpubReaderBookmarkListActivity(GfxRenderer& renderer, MappedInputManager& mappedInput,
+                                 std::shared_ptr<Epub> epub = nullptr);
 
   void onEnter() override;
   void onExit() override;
@@ -29,6 +35,7 @@ class EpubReaderBookmarkListActivity final : public Activity {
 #endif
   // The store outlives this foreground screen; deletion updates this same vector.
   const BookmarkRecords& bookmarks;
+  std::shared_ptr<Epub> epub;
   // SDK rowProvider consumes this buffer before requesting the next row.
   char rowProgress[16]{};
   int selectedIndex = 0;

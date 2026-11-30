@@ -5109,7 +5109,7 @@ void EpubReaderActivity::onReaderMenuConfirm(EpubReaderMenuAction action, const 
       break;
     }
     case EpubReaderMenuAction::VIEW_BOOKMARKS: {
-      auto bookmarkList = makeUniqueNoThrow<EpubReaderBookmarkListActivity>(renderer, mappedInput);
+      auto bookmarkList = makeUniqueNoThrow<EpubReaderBookmarkListActivity>(renderer, mappedInput, epub);
       if (!bookmarkList) {
         LOG_ERR("ERS", "OOM: bookmark list activity (%u bytes)",
                 static_cast<unsigned>(sizeof(EpubReaderBookmarkListActivity)));

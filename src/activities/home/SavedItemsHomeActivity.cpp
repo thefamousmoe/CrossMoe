@@ -1,6 +1,7 @@
 #include "SavedItemsHomeActivity.h"
 
 #include <Epub.h>
+#include <FsHelpers.h>
 #include <GfxRenderer.h>
 #include <I18n.h>
 #include <Logging.h>
@@ -374,7 +375,18 @@ void SavedItemsHomeActivity::openBookmarkList(const SavedBookEntry& entry) {
     requestUpdate();
     return;
   }
-  auto bookmarkList = makeUniqueNoThrow<EpubReaderBookmarkListActivity>(renderer, mappedInput);
+  // Load only the book's existing index (no rebuild) so rows can show
+  // whole-book percentages; without it they fall back to chapter progress.
+  std::shared_ptr<Epub> epub;
+  if (FsHelpers::hasEpubExtension(entry.bookPath)) {
+    auto loaded = makeUniqueNoThrow<Epub>(entry.bookPath, "/.crosspoint");
+    if (loaded && loaded->load(false, true, Epub::XLocationLoadMode::Immediate)) {
+      epub = std::move(loaded);
+    } else {
+      LOG_INF("SVA", "Bookmark percentages: book index not cached; showing chapter progress");
+    }
+  }
+  auto bookmarkList = makeUniqueNoThrow<EpubReaderBookmarkListActivity>(renderer, mappedInput, std::move(epub));
   if (!bookmarkList) {
     LOG_ERR("SVA", "OOM: bookmark list activity (%u bytes)",
             static_cast<unsigned>(sizeof(EpubReaderBookmarkListActivity)));

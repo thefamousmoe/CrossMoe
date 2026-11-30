@@ -2,6 +2,7 @@
 
 ### Changed
 
+- The bookmark list shows how far into the whole book each bookmark is, instead of how far into its chapter (two map pages in a short "Maps" section used to show 0% and 50%).
 - Zoom Image takes smaller steps when you move around at closer zoom levels, for finer positioning: half the old distance at 2x, 1/2.5 at 3x, and a third at 4x.
 
 ### Fixed
