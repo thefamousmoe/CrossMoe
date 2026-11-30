@@ -32,6 +32,9 @@ class ImageZoomActivity final : public Activity {
   // Size of the whole image at a zoom level, in screen pixels.
   void zoomedSize(int zoomLevel, int& width, int& height) const;
   void drawSideHints(const char* upLabel, const char* downLabel);
+  // Clears the grayscale picture with the screen's cleanup refresh before
+  // leaving, so the page shown next appears once instead of blinking after.
+  void clearScreenBeforeLeaving();
   void setZoom(int newZoom);
   void pan(int dx, int dy);
   void clampPan();

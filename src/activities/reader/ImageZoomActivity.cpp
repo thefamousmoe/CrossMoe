@@ -143,7 +143,20 @@ void ImageZoomActivity::requestRedraw() {
   requestUpdate();
 }
 
+void ImageZoomActivity::clearScreenBeforeLeaving() {
+  // Leaving the true-grayscale mode needs one full refresh. Doing it here, on
+  // a blank frame while the viewer still owns the screen, keeps that blink off
+  // the reading page drawn next.
+  RenderLock lock(*this);
+  const unsigned long started = millis();
+  renderer.clearScreen();
+  renderer.cleanupGrayscaleWithFrameBuffer();
+  renderer.displayBuffer(HalDisplay::FULL_REFRESH);
+  LOG_INF("ZOOM", "Screen cleared for exit in %lu ms", millis() - started);
+}
+
 void ImageZoomActivity::close() {
+  clearScreenBeforeLeaving();
   ActivityResult result;
   result.isCancelled = true;
   setResult(std::move(result));
@@ -151,7 +164,10 @@ void ImageZoomActivity::close() {
 }
 
 void ImageZoomActivity::loop() {
-  if (finishForReaderDetourHold()) return;  // Back held: straight back to the reading page
+  if (finishForReaderDetourHold()) {  // Back held: straight back to the reading page
+    clearScreenBeforeLeaving();
+    return;
+  }
   Activity::loop();
 
   if (mappedInput.wasReleased(MappedInputManager::Button::Back)) {
