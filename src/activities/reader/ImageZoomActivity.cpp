@@ -167,8 +167,11 @@ void ImageZoomActivity::loop() {
     return;
   }
 
-  const int stepX = renderer.getScreenWidth() * 2 / 3;
-  const int stepY = renderer.getScreenHeight() * 2 / 3;
+  // Base step is two thirds of the screen; closer zoom levels take smaller
+  // steps so the view can be lined up more precisely (2x: half, 3x: 1/2.5, 4x: a third).
+  const int stepTenths = zoom >= 4 ? 30 : zoom == 3 ? 25 : zoom == 2 ? 20 : 10;
+  const int stepX = std::max(1, renderer.getScreenWidth() * 2 * 10 / (3 * stepTenths));
+  const int stepY = std::max(1, renderer.getScreenHeight() * 2 * 10 / (3 * stepTenths));
 
   if (mappedInput.wasReleased(MappedInputManager::Button::Confirm)) {
     if (!canZoom()) return;

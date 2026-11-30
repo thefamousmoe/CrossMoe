@@ -1,5 +1,9 @@
 ## [CrossMoe 1.2.1] - 2026-11-29
 
+### Changed
+
+- Zoom Image takes smaller steps when you move around at closer zoom levels, for finer positioning: half the old distance at 2x, 1/2.5 at 3x, and a third at 4x.
+
 ### Fixed
 
 - Search Book: pressing Back right after Next or Prev, while the next match's page is still loading, now opens the results list instead of leaving the book for Home.

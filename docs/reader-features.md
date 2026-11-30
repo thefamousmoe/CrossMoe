@@ -224,6 +224,8 @@ In the viewer:
 - **Back** zooms out one level at a time. From 2x it returns to the book.
 - **Left/Right** and **Up/Down** move around the zoomed picture. If the picture
   only extends in one direction, every direction button moves along it.
+- Each press moves a third of the screen at 2x, less at 3x, and about a fifth
+  at 4x, so the closer you zoom, the finer you can line up the view.
 
 While zoomed in, button hints show what each button does: **Out**, **In**
 (hidden at 4x), **Left** and **Right** on the front buttons, and **Up** and
