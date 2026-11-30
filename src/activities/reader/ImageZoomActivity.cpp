@@ -151,7 +151,9 @@ void ImageZoomActivity::clearScreenBeforeLeaving() {
   const unsigned long started = millis();
   renderer.clearScreen();
   renderer.cleanupGrayscaleWithFrameBuffer();
-  renderer.displayBuffer(HalDisplay::FULL_REFRESH);
+  // HALF is enough: leaving direct grayscale makes the driver run its full
+  // recovery waveform anyway, without FULL's extra passes (~0.9 s saved on X3).
+  renderer.displayBuffer(HalDisplay::HALF_REFRESH);
   LOG_INF("ZOOM", "Screen cleared for exit in %lu ms", millis() - started);
 }
 

@@ -324,6 +324,7 @@ class EpubReaderActivity final : public Activity {
   void returnFromDetour();
   bool detourReturnDone = false;  // returned before the child result handler ran
   void beforeChildResult() override;
+  bool imageZoomOpen = false;  // Zoom Image clears the panel itself on exit
   unsigned long searchJumpMs = 0;
   ReaderDrawerState touchReaderDrawerState{};
 #if CROSSINK_APP_CAP_TOUCH

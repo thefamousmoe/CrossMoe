@@ -6347,6 +6347,7 @@ void EpubReaderActivity::openImageZoom() {
   if (mappedInput.isPressed(MappedInputManager::Button::Power)) suppressPowerShortcutRelease();
 
   pauseReadingPaceTimer("image_zoom");
+  imageZoomOpen = true;
   startActivityForResult(std::move(viewer), [this](const ActivityResult&) {
     resumeReadingPaceTimer("image_zoom_return");
     requestUpdate();
@@ -6475,6 +6476,13 @@ void EpubReaderActivity::armJumpReturn() {
 }
 
 void EpubReaderActivity::beforeChildResult() {
+  if (imageZoomOpen) {
+    // The viewer already ran the panel's cleanup refresh, so the next page can
+    // use the normal quick refresh instead of another deep one (~0.5 s saved).
+    imageZoomOpen = false;
+    if (pagesUntilFullRefresh >= 0) pagesUntilFullRefresh = SETTINGS.getRefreshFrequency();
+    cleanImageBasePending = false;
+  }
   // Back was held on a detour screen: move to the reading page now, so the
   // page the detour started on is never drawn in between.
   if (!ReaderDetour::returnRequested() || detourReturnDone) return;
