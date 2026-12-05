@@ -1875,7 +1875,6 @@ void CrossPointWebServer::handleGetSettings() const {
   // Own one request-scoped catalog; release descriptors and nested options
   // when the response completes instead of retaining them throughout reading.
   sdFontSystem.refreshIfDirty();
-  const auto settings = getBaseSettingsList();
   const auto& fontFamilies = sdFontSystem.registry().getFamilies();
   const SdCardFontFamilyInfo* selectedSdFamily =
       SETTINGS.sdFontFamilyName[0] == '\0' ? nullptr : sdFontSystem.registry().findFamily(SETTINGS.sdFontFamilyName);
@@ -1886,10 +1885,15 @@ void CrossPointWebServer::handleGetSettings() const {
 
   WebJsonWriter output(*server);
   bool seenFirst = false;
+  bool failed = false;
   JsonDocument doc;
 
-  for (const auto& s : settings) {
-    if (!s.key || !isWebSettingAvailable(s)) continue;  // Skip ACTION-only and unavailable entries.
+  // One setting at a time: building the whole list needs one ~33 KB block,
+  // which may not be free while Wi-Fi and the server are running.
+  forEachBaseSetting([&](SettingInfo&& setting) {
+    if (failed) return;
+    const SettingInfo& s = setting;
+    if (!s.key || !isWebSettingAvailable(s)) return;  // Skip ACTION-only and unavailable entries.
 
     doc.clear();
     doc["key"] = s.key;
@@ -1994,13 +1998,12 @@ void CrossPointWebServer::handleGetSettings() const {
         break;
       }
       default:
-        continue;
+        return;
     }
 
     if (doc.overflowed()) {
       LOG_ERR("WEB", "OOM: web settings entry");
-      server->client().stop();
-      sdFontSystem.releaseRegistry();
+      failed = true;
       return;
     }
     if (seenFirst) output.append(",");
@@ -2008,8 +2011,13 @@ void CrossPointWebServer::handleGetSettings() const {
     output.flush();
     seenFirst = true;
     yield();  // Allow WiFi and other tasks to run during a slow send.
-  }
+  });
 
+  if (failed) {
+    server->client().stop();
+    sdFontSystem.releaseRegistry();
+    return;
+  }
   server->sendContent("]");
   server->sendContent("");
   sdFontSystem.releaseRegistry();
@@ -2043,14 +2051,25 @@ void CrossPointWebServer::handlePostSettings() {
   const std::string previousFolder = SETTINGS.opdsDownloadFolder;
 
   sdFontSystem.refreshIfDirty();
-  const auto& settings = getSettingsList(&sdFontSystem.registry());
+  const SdCardFontRegistry* fontRegistry = &sdFontSystem.registry();
+  // Filter with the values from before this save, as the whole-list version did.
+  const bool trackReadingStats = SETTINGS.shouldTrackReadingStats();
   int applied = 0;
   uint8_t CrossPointSettings::* twoFingerSwipeEdited = nullptr;
 
+  // Check settings one at a time instead of building the whole list (~33 KB in
+  // one block, which may not be free while Wi-Fi and the server are running).
+  std::vector<SettingInfo> one;
+  one.reserve(1);
   std::unique_lock<std::mutex> settingsLock(SETTINGS.getMutex());
-  for (const auto& s : settings) {
-    if (!s.key || !isWebSettingAvailable(s)) continue;
-    if (!doc[s.key].is<JsonVariant>()) continue;
+  forEachBaseSetting([&](SettingInfo&& setting) {
+    one.clear();
+    one.push_back(std::move(setting));
+    applyDeviceSettingFilters(one, fontRegistry, trackReadingStats);
+    if (one.empty()) return;
+    const SettingInfo& s = one.front();
+    if (!s.key || !isWebSettingAvailable(s)) return;
+    if (!doc[s.key].is<JsonVariant>()) return;
 
     switch (s.type) {
       case SettingType::TOGGLE: {
@@ -2113,7 +2132,7 @@ void CrossPointWebServer::handlePostSettings() {
       default:
         break;
     }
-  }
+  });
 
   if (twoFingerSwipeEdited != nullptr) {
     CrossPointSettings::normalizeTwoFingerSwipeActions(SETTINGS, twoFingerSwipeEdited);

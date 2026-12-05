@@ -657,9 +657,12 @@ void forEachBaseSetting(Visitor&& visitor) {
 
 std::vector<SettingInfo> getBaseSettingsList();
 
-inline std::vector<SettingInfo> getSettingsList(const SdCardFontRegistry* registry = nullptr,
-                                                const DictionaryRegistry* dictRegistry = nullptr) {
-  std::vector<SettingInfo> v = getBaseSettingsList();
+// Device and option filtering for a list of settings. Every step looks at one
+// setting at a time, so it also works on a one-element list; that lets the web
+// server check settings one by one instead of holding all of them (~33 KB in
+// one block on the C3, which may not exist while Wi-Fi runs).
+inline void applyDeviceSettingFilters(std::vector<SettingInfo>& v, const SdCardFontRegistry* registry,
+                                      const bool trackReadingStats) {
   // Availability controls the UI, never whether preferences survive a save.
   if (!QuickActions::supportsTiltPageTurn()) {
     v.erase(std::remove_if(v.begin(), v.end(), isTiltPageTurnSetting), v.end());
@@ -674,7 +677,7 @@ inline std::vector<SettingInfo> getSettingsList(const SdCardFontRegistry* regist
       }
     }
   }
-  if (!SETTINGS.shouldTrackReadingStats()) {
+  if (!trackReadingStats) {
     for (auto& setting : v) {
       if (setting.valuePtr == &CrossPointSettings::sleepScreen) {
         removeEnumRawValue(setting, static_cast<uint8_t>(CrossPointSettings::READING_STATS_SLEEP));
@@ -822,6 +825,12 @@ inline std::vector<SettingInfo> getSettingsList(const SdCardFontRegistry* regist
       *fontSizeIt = buildFontSizeSetting(registry);
     }
   }
+}
+
+inline std::vector<SettingInfo> getSettingsList(const SdCardFontRegistry* registry = nullptr,
+                                                const DictionaryRegistry* dictRegistry = nullptr) {
+  std::vector<SettingInfo> v = getBaseSettingsList();
+  applyDeviceSettingFilters(v, registry, SETTINGS.shouldTrackReadingStats());
   if (dictRegistry) {
     if (dictRegistry->count() > 0) {
       auto fontSizeIt =
