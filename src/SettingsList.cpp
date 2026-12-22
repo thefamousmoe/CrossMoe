@@ -47,6 +47,8 @@ void forEachBaseSetting(SettingVisitor visitor, void* context) {
                               CrossPointSettings::UI_THEME::ROUNDEDRAFF, CrossPointSettings::UI_THEME::COVER_GRID}));
   add(SettingInfo::Toggle(StrId::STR_SWAP_LIBRARY_FILE_BROWSER, &CrossPointSettings::swapLibraryFileBrowser,
                           "swapLibraryFileBrowser", StrId::STR_CAT_DISPLAY));
+  add(SettingInfo::Toggle(StrId::STR_CAROUSEL_SWAP_BUTTONS, &CrossPointSettings::carouselSwapButtons,
+                          "carouselSwapButtons", StrId::STR_CAT_DISPLAY));
   add(SettingInfo::Enum(StrId::STR_UI_SCALE, &CrossPointSettings::uiScale, {StrId::STR_SMALL, StrId::STR_LARGE},
                         "uiScale", StrId::STR_CAT_DISPLAY)
           .withEnumRawValues({CrossPointSettings::UI_SCALE_SMALL, CrossPointSettings::UI_SCALE_LARGE}));

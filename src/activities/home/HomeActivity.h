@@ -40,6 +40,9 @@ class HomeActivity final : public Activity {
   bool gridHasContinueReading = false;
   int selectorIndex = 0;
   int lastCarouselBookIndex = 0;  // remembered position when leaving carousel row
+  // Highlighted menu icon when Swap Side and Front Buttons is on. selectorIndex
+  // then always holds the book, so both stay highlighted at once.
+  int carouselMenuIndex = 0;
   int carouselCoverTouchDownIndex = -1;
   bool carouselCoverTouchDownWasSelected = false;
   // Touch menus use a momentary pressed state. Keep it separate from the
@@ -130,6 +133,7 @@ class HomeActivity final : public Activity {
                                  std::optional<int> protectedBookIdx = std::nullopt) const;
   void renderCarouselFrameToCurrentBuffer(int bookIdx);
   void renderCarouselFrame(int bookIdx, int slotIdx);
+  bool usesSwappedCarouselButtons() const;
   int getHighlightedBookIndex() const;
   int getVisibleRecentBookCount() const;
   bool canSwapHomeBook() const;

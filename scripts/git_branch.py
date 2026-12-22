@@ -8,7 +8,8 @@ PlatformIO pre-build script: inject git info into version defines.
   gh_release_rc: 1.1.0-<hash>-RC       (hash from $CROSSINK_RC_HASH in CI,
                                         or from git locally)
 
-Simulator environments set CROSSINK_VERSION directly in platformio.ini.
+The base version comes from version.ini, which PlatformIO does not read, so a
+version bump recompiles only BuildInfo.cpp.
 """
 
 import configparser
@@ -105,7 +106,8 @@ def _read_ini(project_dir):
     local_ini_path = os.path.join(project_dir, 'platformio.local.ini')
     config = configparser.ConfigParser()
     if os.path.isfile(ini_path):
-        config_paths = [ini_path]
+        # version.ini is deliberately not a PlatformIO extra_config (see platformio.ini).
+        config_paths = [ini_path, os.path.join(project_dir, 'version.ini')]
         if os.path.isfile(local_ini_path):
             # Match PlatformIO's local override convention: values from the
             # optional local file take precedence over the tracked config.
@@ -120,7 +122,7 @@ def get_crossink_version(project_dir):
     config = _read_ini(project_dir)
     if not config.has_option('crossink', 'version'):
         warn(
-            'No [crossink] version in platformio.ini or platformio.local.ini; '
+            'No [crossink] version in version.ini or platformio.local.ini; '
             'build version will be "0.0.0"'
         )
         return '0.0.0'
@@ -253,6 +255,9 @@ def inject_version(env):
         suffix = f'-{branch}+{short_hash}'
         scoped.append(('CROSSINK_VERSION', f'\\"{ci_version}{suffix}\\"'))
         print(f'CrossInk test build version: {ci_version}{suffix}')
+
+    elif 'simulator' in pioenv:
+        scoped.append(('CROSSINK_VERSION', f'\\"{get_crossink_version(project_dir)}\\"'))
 
     elif pioenv == 'gh_release_rc':
         # CI passes CROSSINK_RC_HASH as an env var; locally we derive it from git.

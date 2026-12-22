@@ -330,7 +330,7 @@ def main():
     global args
     args = parse_args()
     commit = subprocess.check_output(['git', '-C', str(root), 'rev-parse', 'HEAD'], text=True).strip()
-    version = re.search(r'^version\s*=\s*(\S+)', (root / 'platformio.ini').read_text(), re.M).group(1)
+    version = re.search(r'^version\s*=\s*(\S+)', (root / 'version.ini').read_text(), re.M).group(1)
     if args.release_tag:
         version, args.channel = release_identity(args.release_tag, args.repository, commit, args.channel)
     elif args.prepare_release:

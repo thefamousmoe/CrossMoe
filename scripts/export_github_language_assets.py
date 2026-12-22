@@ -53,7 +53,7 @@ def main():
     if bool(args.prepare_release) != bool(args.source_commit):
         parser.error('--prepare-release and --source-commit must be used together')
     commit = subprocess.check_output(['git', '-C', str(publisher.root), 'rev-parse', 'HEAD'], text=True).strip()
-    version = re.search(r'^version\s*=\s*(\S+)', (publisher.root / 'platformio.ini').read_text(), re.M).group(1)
+    version = re.search(r'^version\s*=\s*(\S+)', (publisher.root / 'version.ini').read_text(), re.M).group(1)
     channel = args.channel or 'stable'
     if args.release_tag:
         version, channel = publisher.release_identity(args.release_tag, args.repository, commit, args.channel)

@@ -1,3 +1,13 @@
+## [CrossMoe 1.2.2] - 2026-12-21
+
+### Added
+
+- Swap Side and Front Buttons (Settings > Display, shown when the UI Theme is Lyra Carousel on button devices): the side buttons always move through your recent books and the front Left/Right buttons always move through the icons along the bottom. A book and an icon stay highlighted together, Read opens the book and Select opens the icon. Off by default.
+
+### Changed
+
+- For people building from source: the version number now lives in `version.ini`, and builds keep a cache in `.pio/build-cache`, so a version bump no longer recompiles everything.
+
 ## [CrossMoe 1.2.1] - 2026-11-29
 
 ### Added
@@ -6,6 +16,7 @@
 
 ### Changed
 
+- Holding the Power button counts as a long press, and wakes the sleeping device, after 0.3 seconds instead of 0.4, so waking takes a shorter hold.
 - The bookmark list shows how far into the whole book each bookmark is, instead of how far into its chapter (two map pages in a short "Maps" section used to show 0% and 50%).
 - Leaving Zoom Image does the screen's cleanup blink before the next page is drawn, so the page appears once instead of flashing right after it shows.
 - Zoom Image takes smaller steps when you move around at closer zoom levels, for finer positioning: half the old distance at 2x, 1/2.5 at 3x, and a third at 4x.

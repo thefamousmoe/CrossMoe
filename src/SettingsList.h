@@ -1106,6 +1106,10 @@ inline std::vector<SettingInfo> buildGroupedDisplaySettingsList(const std::vecto
   addDisplaySetting(StrId::STR_REFRESH_FREQ);
   addDisplaySetting(StrId::STR_READER_DARK_MODE);
   addDisplaySetting(StrId::STR_UI_THEME);
+  // Button-only option: touch devices navigate the carousel by tapping and swiping.
+  if (SETTINGS.uiTheme == CrossPointSettings::UI_THEME::LYRA_CAROUSEL && !gpio.hasTouch()) {
+    addDisplaySetting(StrId::STR_CAROUSEL_SWAP_BUTTONS);
+  }
   if (SETTINGS.supportsLibraryFileBrowserSwap()) {
     addDisplaySetting(StrId::STR_SWAP_LIBRARY_FILE_BROWSER);
   }

@@ -808,6 +808,7 @@ void HomeActivity::onEnter() {
   carouselCoverTouchDownIndex = -1;
   carouselCoverTouchDownWasSelected = false;
   carouselMenuTouchDownIndex = -1;
+  carouselMenuIndex = 0;
   minimalMenuOpen = false;
   minimalSuppressInitialFrontRelease = usesMinimalHomeInteraction();
   backPressSeen = false;
@@ -886,7 +887,11 @@ void HomeActivity::onEnter() {
         buildSelectableHomeMenuItems(hasPlugins, hasReadingStats, hasBookmarks, hasClippings, includeContinueReading);
     const int menuIndex = findMenuActionIndex(menuItems, homeActionForInitialMenuItem(initialMenuItem));
     if (menuIndex >= 0) {
-      selectorIndex = getHomeMenuSelectionOffset(recentBooks) + menuIndex;
+      if (usesSwappedCarouselButtons()) {
+        carouselMenuIndex = menuIndex;
+      } else {
+        selectorIndex = getHomeMenuSelectionOffset(recentBooks) + menuIndex;
+      }
     }
   }
 
@@ -901,6 +906,11 @@ void HomeActivity::onEnter() {
   }
 
   requestUpdate();
+}
+
+bool HomeActivity::usesSwappedCarouselButtons() const {
+  return SETTINGS.carouselSwapButtons != 0 && !mappedInput.hasTouchHardware() &&
+         static_cast<CrossPointSettings::UI_THEME>(SETTINGS.uiTheme) == CrossPointSettings::UI_THEME::LYRA_CAROUSEL;
 }
 
 int HomeActivity::getHighlightedBookIndex() const {
@@ -1722,14 +1732,16 @@ void HomeActivity::loop() {
 
   auto activateSelectedHomeItem = [this, visibleBookCount, &activateHomeMenuAction]() {
     const auto& metrics = UITheme::getInstance().getMetrics();
-    if (!metrics.homeContinueReadingInMenu && selectorIndex < visibleBookCount) {
+    if (!metrics.homeContinueReadingInMenu && selectorIndex < visibleBookCount && !usesSwappedCarouselButtons()) {
       onSelectBook(recentBooks[selectorIndex].path);
       return;
     }
 
     auto menuItems = buildSelectableHomeMenuItems(hasPlugins, hasReadingStats, hasBookmarks, hasClippings,
                                                   metrics.homeContinueReadingInMenu && !recentBooks.empty());
-    const int menuSelectedIndex = selectorIndex - getHomeMenuSelectionOffset(recentBooks);
+    // With swapped buttons Select always acts on the menu; Read (Back) opens the book.
+    const int menuSelectedIndex =
+        usesSwappedCarouselButtons() ? carouselMenuIndex : selectorIndex - getHomeMenuSelectionOffset(recentBooks);
     if (menuSelectedIndex < 0 || menuSelectedIndex >= static_cast<int>(menuItems.size())) {
       return;
     }
@@ -1877,7 +1889,24 @@ void HomeActivity::loop() {
       }
     }
 
-    if (!carouselTouchOnly) {
+    if (usesSwappedCarouselButtons()) {
+      // Side buttons always move through the books.
+      if (bookCount > 0 && mappedInput.wasPressed(MappedInputManager::Button::Down)) {
+        moveRight();
+      }
+      if (bookCount > 0 && mappedInput.wasPressed(MappedInputManager::Button::Up)) {
+        moveLeft();
+      }
+      // Front Left/Right always move through the menu icons.
+      if (menuItemCount > 0 && mappedInput.wasPressed(MappedInputManager::Button::Right)) {
+        carouselMenuIndex = (carouselMenuIndex + 1) % menuItemCount;
+        requestUpdate();
+      }
+      if (menuItemCount > 0 && mappedInput.wasPressed(MappedInputManager::Button::Left)) {
+        carouselMenuIndex = (carouselMenuIndex + menuItemCount - 1) % menuItemCount;
+        requestUpdate();
+      }
+    } else if (!carouselTouchOnly) {
       if (!handledHorizontalNav && mappedInput.wasPressed(MappedInputManager::Button::Right)) {
         moveRight();
       }
@@ -2158,9 +2187,10 @@ void HomeActivity::render(RenderLock&&) {
                                         hasAnyBookStats(currentBookStats) ? &currentBookStats : nullptr,
                                         currentBookProgressPercent);
       const auto menuItems = buildHomeMenuItems(hasPlugins, hasReadingStats, hasBookmarks, hasClippings);
-      const int menuHighlightIndex = mappedInput.hasTouchHardware()
-                                         ? carouselMenuTouchDownIndex
-                                         : (inCarouselRow ? -1 : selectorIndex - static_cast<int>(recentBooks.size()));
+      int menuHighlightIndex = mappedInput.hasTouchHardware()
+                                   ? carouselMenuTouchDownIndex
+                                   : (inCarouselRow ? -1 : selectorIndex - static_cast<int>(recentBooks.size()));
+      if (usesSwappedCarouselButtons()) menuHighlightIndex = carouselMenuIndex;
       GUI.drawButtonMenu(
           renderer, Rect{}, static_cast<int>(menuItems.size()), menuHighlightIndex,
           [&menuItems](int index) { return menuItems[index].label; },
@@ -2218,9 +2248,10 @@ void HomeActivity::render(RenderLock&&) {
 
   const bool isCarouselTheme =
       static_cast<CrossPointSettings::UI_THEME>(SETTINGS.uiTheme) == CrossPointSettings::UI_THEME::LYRA_CAROUSEL;
-  const int menuSelectedIndex = isCarouselTheme && mappedInput.hasTouchHardware()
-                                    ? carouselMenuTouchDownIndex
-                                    : selectorIndex - getHomeMenuSelectionOffset(recentBooks);
+  int menuSelectedIndex = isCarouselTheme && mappedInput.hasTouchHardware()
+                              ? carouselMenuTouchDownIndex
+                              : selectorIndex - getHomeMenuSelectionOffset(recentBooks);
+  if (usesSwappedCarouselButtons()) menuSelectedIndex = carouselMenuIndex;
   GUI.drawButtonMenu(
       renderer, Rect{safe.x, menuStartY, safe.width, menuHeight}, static_cast<int>(menuItems.size()), menuSelectedIndex,
       [&menuItems](int index) { return menuItems[index].label; },
