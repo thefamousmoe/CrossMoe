@@ -2,6 +2,19 @@
 
 > **A personal fork of [CrossInk](https://github.com/uxjulia/CrossInk)**, which is itself a fork of [CrossPoint Reader](https://github.com/crosspoint-reader/crosspoint-reader). CrossMoe keeps everything CrossInk v2.0.0 does and adds a few features I wanted for reading fantasy books on my Xteink X3.
 
+### New since 1.2.0
+
+[CrossMoe 1.2.2](../../releases/tag/v1.2.2) includes everything below (1.2.1 was never released on its own).
+
+- **Swap Side and Front Buttons** for the Lyra Carousel home screen.
+- **Hold Back** to jump straight back to the page you were reading.
+- **Shorter Power hold:** 0.3 seconds instead of 0.4, including to wake the reader.
+- **Bookmarks show your place in the whole book** instead of in the chapter.
+- **Smoother Zoom Image:** smaller steps at closer zoom, and no extra flash when you leave.
+- **Fixed:** saving Settings on the crosspoint.local web page no longer reboots the reader, and pressing Back while Search Book or a jump is still loading no longer drops you on Home.
+
+The full history is in the [changelog](../../blob/release/zoom-search/CHANGELOG.md).
+
 ### Supported devices
 
 - **Xteink X3**: built and tested here.
@@ -19,7 +32,7 @@ Opens the biggest picture on the current page at 2x zoom, so you can actually re
 - **Back** zooms out one level at a time. From 2x it returns to the book.
 - **Left/Right** (front buttons) and **Up/Down** (side buttons) move around the zoomed picture, in portrait or landscape.
 - While zoomed in, button hints show what each button does: Out, In, Left and Right on the front, Up and Down beside the side buttons.
-- The first time you open a zoom level you'll see **Loading** for a few seconds while the picture is saved in gray to a temporary file on the SD card. Moving around that level is then quick. The temporary files are deleted when you leave.
+- The first time you open a zoom level you'll see **Loading** for a few seconds while the picture is saved in gray to the book's cache on the SD card. Moving around that level is then quick, and opening the same picture again skips the wait. The copies are removed with the book or its cache.
 - Works with JPEG and PNG pictures, including in Adobe DRM (Libby) books.
 
 ### Search Book
@@ -52,11 +65,28 @@ To switch it off and on quickly (for example, reading lying down), add **Auto-Ro
 
 **Settings > System > Device > Stay Awake When Plugged In** stops the reader from going to sleep on its own while it's on USB power, which is handy while copying books or flashing firmware. The **Time to Sleep** timer starts over when you unplug. On the X3 it counts as plugged in while the battery is charging or while it's connected to a computer, so only a wall charger with a full battery may still let it sleep.
 
+### Get back to your page
+
+- **Back after a jump:** after using Select Chapter, a bookmark, or Go to %, press **Back** on the page you landed on to return to where you were, for example after checking a map. Turn a page instead and Back works as usual.
+- **Hold Back** (about a second) from bookmarks, chapters, Go to %, the reader menu, Search Book, Zoom Image, or a page you jumped to, and you go straight to the page you were reading. While simply reading, holding Back still does its usual long-press action.
+
+### Bookmarks in one press
+
+Add **View Bookmarks** to Quick Actions or a button to open the book's bookmark list from the page. Each bookmark shows how far into the whole book it is.
+
+### Sync on Sleep
+
+**Settings > System > Sync Server > Sync on Sleep** sends your place in the open EPUB to your KOReader sync server when the reader goes to sleep. Set up your sync account there first. It's off by default and only moves the server's position forward. Adapted from CrossInk's development branch.
+
+### Swap Side and Front Buttons (Lyra Carousel)
+
+With the Lyra Carousel theme, turn on **Settings > Display > Swap Side and Front Buttons**. The side buttons then always move through your recent books, and the front Left/Right buttons through the icons along the bottom. A book and an icon stay highlighted together: **Read** opens the book and **Select** opens the icon. Off by default.
+
 ### Where to find the new features
 
 In a book, press Confirm to open the reader menu. Its tabs are icons; Zoom Image and Search Book are on the **⋯ (three dots)** tab, next to Look Up Word. You can also add them (and the Auto-Rotate on/off switch) to **Settings > Controls > Quick Actions**, or assign them to a button under **Settings > Controls > Power Button**, **Front Buttons**, or **Side Buttons**.
 
-See [Reader Features](./docs/reader-features.md) for the full details.
+See [Reader Features](../../blob/release/zoom-search/docs/reader-features.md) for the full details.
 
 ---
 
