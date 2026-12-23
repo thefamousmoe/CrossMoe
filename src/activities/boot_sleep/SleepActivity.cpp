@@ -50,6 +50,64 @@ namespace {
 constexpr bool TURN_OFF_SCREEN_AFTER_SLEEP_REFRESH = true;
 constexpr int sleepBuildInfoSideMargin = 20;
 
+// ---- TEMPORARY SLEEP TIMING: DO NOT RELEASE ------------------------------------------------------
+// Off unless SleepTiming.local.h exists beside this file. Never commit that file.
+// Remove once the slow sleep from Home is understood.
+#if __has_include("SleepTiming.local.h")
+#define CROSSMOE_SLEEP_TIMING 1
+constexpr char SLEEP_TIMING_PATH[] = "/crossmoe-sleep-timing.txt";
+constexpr size_t SLEEP_TIMING_MAX_BYTES = 4096;
+
+struct SleepTimings {
+  uint32_t popupStart, popupEnd, pick, copy, wipe, render, read, deck;
+  uint32_t srcBytes;
+  uint16_t pictures, attempts, made;
+} timings;
+
+struct SleepStopwatch {
+  uint32_t& total;
+  const uint32_t start = millis();
+  ~SleepStopwatch() { total += millis() - start; }
+};
+#define SLEEP_TIME(field) const SleepStopwatch stopwatch_##field{timings.field}
+
+// Writes one line when the custom sleep screen is done. The write itself is not in any number.
+struct SleepTimingReport {
+  const uint32_t start = millis();
+  ~SleepTimingReport() {
+    const uint32_t end = millis();
+    char line[224];
+    const int length = snprintf(
+        line, sizeof(line),
+        "v=%s home=%d plugins=%d total=%lu popup=%lu before=%lu pick=%lu pictures=%u bytes=%lu copy=%s copyMs=%lu "
+        "wipe=%lu read=%lu screen=%lu deck=%lu tries=%u\n",
+        AppVersion::version(), APP_STATE.lastSleepFromReader ? 0 : 1, SETTINGS.pluginsEnabled ? 1 : 0,
+        static_cast<unsigned long>(end - timings.popupStart),
+        static_cast<unsigned long>(timings.popupEnd - timings.popupStart),
+        static_cast<unsigned long>(start - timings.popupEnd), static_cast<unsigned long>(timings.pick),
+        static_cast<unsigned>(timings.pictures), static_cast<unsigned long>(timings.srcBytes),
+        timings.made ? "made" : "reused", static_cast<unsigned long>(timings.copy),
+        static_cast<unsigned long>(timings.wipe), static_cast<unsigned long>(timings.read),
+        static_cast<unsigned long>(timings.render - timings.read), static_cast<unsigned long>(timings.deck),
+        static_cast<unsigned>(timings.attempts));
+    if (length <= 0 || length >= static_cast<int>(sizeof(line))) return;
+    HalFile file = Storage.open(SLEEP_TIMING_PATH, O_WRONLY | O_CREAT | O_APPEND);
+    if (file && file.size() + length > SLEEP_TIMING_MAX_BYTES) {
+      file.close();
+      Storage.remove(SLEEP_TIMING_PATH);
+      file = Storage.open(SLEEP_TIMING_PATH, O_WRONLY | O_CREAT | O_APPEND);
+    }
+    if (!file || file.write(line, length) != static_cast<size_t>(length)) {
+      LOG_ERR("SLP", "Cannot write sleep timing");
+    }
+    file.close();
+  }
+};
+#else
+#define SLEEP_TIME(field) static_cast<void>(0)
+#endif
+// ---- END TEMPORARY SLEEP TIMING ------------------------------------------------------------------
+
 ImageToneProfile bookCoverToneProfile(const GfxRenderer& renderer) {
   if (SETTINGS.sleepScreenCoverFilter != CrossPointSettings::NO_FILTER) return ImageToneProfile::Legacy;
 #if FREEINK_DEVICE_PICCO
@@ -388,6 +446,7 @@ bool openPreferredSleepDirectory(FsFile& dir, std::string& sleepDir) {
 }
 
 bool selectPinnedSleepImage(SleepImageMode mode, SleepImageSelection& selection) {
+  SLEEP_TIME(pick);
   const std::string& favorite = APP_STATE.favoriteSleepImagePath;
   if (favorite.empty()) {
     return false;
@@ -421,6 +480,7 @@ bool selectPinnedSleepImage(SleepImageMode mode, SleepImageSelection& selection)
 
 bool selectRandomSleepImage(SleepImageMode mode, SleepImageSelection& selection, bool validateBmpHeaders = false,
                             bool bmpOnly = false) {
+  SLEEP_TIME(pick);
   selection.rotation = {};
   FsFile dir;
   std::string sleepDir;
@@ -639,6 +699,10 @@ void SleepActivity::paintSleepScreen() {
 }
 
 void SleepActivity::showSleepPopup() {
+#ifdef CROSSMOE_SLEEP_TIMING
+  timings = {};
+  timings.popupStart = millis();
+#endif
   const auto orientation = renderer.getOrientation();
   if (APP_STATE.lastSleepFromReader) renderer.setOrientation(sleepPopupOrientation);
   // Leave only the panel showing the popup when the final screen needs these pixels.
@@ -655,6 +719,9 @@ void SleepActivity::showSleepPopup() {
   }
   renderer.setOrientation(orientation);
   sleepPopupShown = true;
+#ifdef CROSSMOE_SLEEP_TIMING
+  timings.popupEnd = millis();
+#endif
 }
 
 bool SleepActivity::rendersBeforeExit() const {
@@ -705,7 +772,15 @@ bool SleepActivity::renderCustomSleepBmp(const std::string& path) const {
                           std::to_string(renderer.getScreenHeight()) + (crop ? "|c" : "|f") +
                           coverToneSuffix(toneProfile) + "|v3";
   const std::string cachePath = "/.crosspoint/sleep_" + std::to_string(std::hash<std::string>{}(key)) + ".bmp";
+#ifdef CROSSMOE_SLEEP_TIMING
+  ++timings.attempts;
+  timings.srcBytes = file.size();
+#endif
   if (!Storage.exists(cachePath.c_str())) {
+    SLEEP_TIME(copy);
+#ifdef CROSSMOE_SLEEP_TIMING
+    ++timings.made;
+#endif
     const std::string tmpPath = cachePath + ".tmp";
     FsFile out;
     bool ok = Storage.openFileForWrite("SLP", tmpPath, out) &&
@@ -751,6 +826,7 @@ bool SleepActivity::renderCustomSleepBmp(const std::string& path) const {
 // The custom picture's refresh does not take account of what is on the panel, so Home's covers stayed
 // faintly visible behind it. Drive the whole panel to white first. X3 (UC8253) only.
 void SleepActivity::clearPreviousScreen() const {
+  SLEEP_TIME(wipe);
 #ifndef SIMULATOR
   if (!display.scrubNextHalfRefresh()) return;
   renderer.clearScreen();
@@ -759,11 +835,20 @@ void SleepActivity::clearPreviousScreen() const {
 }
 
 void SleepActivity::renderCustomSleepScreen() const {
+#ifdef CROSSMOE_SLEEP_TIMING
+  const SleepTimingReport timingReport;
+#endif
   if (!preparation && !preparationArtwork.empty() && renderCustomSleepBmp(preparationArtwork)) return;
   const auto tryRenderSelection = [&](const SleepImageSelection& image) {
     const bool displayed = renderCustomSleepBmp(image.path);
     if (preparation && displayed) preparationArtwork = image.path;
-    ImageFolderIndex::recordSleepAttempt(image.rotation, displayed);
+#ifdef CROSSMOE_SLEEP_TIMING
+    timings.pictures = image.rotation.count;
+#endif
+    {
+      SLEEP_TIME(deck);
+      ImageFolderIndex::recordSleepAttempt(image.rotation, displayed);
+    }
     return displayed;
   };
 
@@ -874,6 +959,7 @@ SleepActivity::BitmapPlacement SleepActivity::prepareSleepBitmap(Bitmap& bitmap)
 }
 
 bool SleepActivity::drawSleepBitmap(Bitmap& bitmap, const BitmapPlacement& placement) const {
+  SLEEP_TIME(read);
   if (bitmap.rewindToData() != BmpReaderError::Ok) {
     LOG_ERR("SLP", "Failed to rewind sleep image");
     return false;
@@ -890,6 +976,7 @@ bool SleepActivity::drawSleepBitmap(Bitmap& bitmap, const BitmapPlacement& place
 }
 
 bool SleepActivity::renderBitmapSleepScreen(Bitmap& bitmap) const {
+  SLEEP_TIME(render);
   const auto placement = prepareSleepBitmap(bitmap);
   renderer.clearScreen();
 
