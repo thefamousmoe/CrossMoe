@@ -8,6 +8,7 @@
 #include <vector>
 
 #include "../Activity.h"
+#include "BookmarkSort.h"
 #include "BookmarkStore.h"
 #include "components/OptionPopup.h"
 #include "components/SwipeDeleteRow.h"
@@ -38,8 +39,7 @@ class EpubReaderBookmarkListActivity final : public Activity {
   std::shared_ptr<Epub> epub;
   // SDK rowProvider consumes this buffer before requesting the next row.
   char rowProgress[16]{};
-  // Values are persisted in CrossPointSettings::bookmarkSortOrder.
-  enum class Sort : uint8_t { Custom = 0, BookOrder = 1, AToZ = 2, ZToA = 3 };
+  using Sort = bookmarksort::Sort;
   enum class MenuAction : uint8_t { None, Rename, Move, Delete, ChooseSort };
 
   // Row in the list, which differs from the record index unless sort is Custom.

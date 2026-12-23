@@ -33,6 +33,7 @@
 #include <Logging.h>
 #include <Memory.h>
 #include <WiFi.h>
+#include <ZipFile.h>
 #include <esp_efuse.h>
 #include <esp_efuse_table.h>
 
@@ -43,6 +44,7 @@
 #include <string_view>
 
 #include "AppVersion.h"
+#include "BookmarkSort.h"
 #include "BookmarkStore.h"
 #include "CrossPointSettings.h"
 #include "FontInstaller.h"
@@ -623,6 +625,17 @@ void CrossPointWebServer::begin() {
   server->on("/api/bookmarks/rename", HTTP_POST, [this] {
     if (!webtransfer::rejectMutationDuringWebSocketUpload(*server)) handleBookmarkRename();
   });
+  server->on("/api/bookmarks/move", HTTP_POST, [this] {
+    if (!webtransfer::rejectMutationDuringWebSocketUpload(*server)) handleBookmarkMove();
+  });
+  server->on("/api/bookmarks/delete", HTTP_POST, [this] {
+    if (!webtransfer::rejectMutationDuringWebSocketUpload(*server)) handleBookmarkDelete();
+  });
+  server->on("/api/bookmarks/sort", HTTP_GET, [this] { handleBookmarkSortGet(); });
+  server->on("/api/bookmarks/sort", HTTP_POST, [this] {
+    if (!webtransfer::rejectMutationDuringWebSocketUpload(*server)) handleBookmarkSortSet();
+  });
+  server->on("/api/bookmarks/entry", HTTP_GET, [this] { handleBookmarkEntry(); });
 
   // OPDS server endpoints
   server->on("/api/opds", HTTP_GET, [this] { handleGetOpdsServers(); });
@@ -2251,6 +2264,52 @@ bool loadStoredBookmarks(BookmarkStore& store, const std::string& path, const st
       &search);
   return scanned && search.found && store.loadForBook(path, search.title, search.author, type);
 }
+
+// Reads a change request and loads the row it names. Sends the error and returns
+// false if that row is no longer the one the page was showing.
+bool openBookmarkRow(WebServer& server, JsonDocument& doc, BookmarkStore& store, size_t& index) {
+  if (!server.hasArg("plain")) {
+    server.send(400, "text/plain", "Missing JSON body");
+    return false;
+  }
+  const String body = server.arg("plain");
+  if (deserializeJson(doc, body)) {
+    server.send(400, "text/plain", "Invalid JSON");
+    return false;
+  }
+  if (!loadStoredBookmarks(store, doc["path"] | std::string(""), doc["type"] | std::string(""))) {
+    server.send(500, "text/plain", "Could not load this book's bookmarks");
+    return false;
+  }
+  index = doc["index"] | SIZE_MAX;
+  const auto& bookmarks = store.getBookmarks();
+  if (index >= bookmarks.size() || bookmarks[index].spineIndex != (doc["spine"] | -1) ||
+      bookmarkPosition(bookmarks[index]) != (doc["position"] | UINT32_MAX)) {
+    server.send(409, "text/plain", "The bookmarks changed. Reload the page.");
+    return false;
+  }
+  return true;
+}
+
+// Sends one file from inside an EPUB straight to the browser.
+class BookEntryOutput final : public Print {
+ public:
+  explicit BookEntryOutput(Print& out) : out_(out) {}
+  size_t write(const uint8_t value) override { return write(&value, 1); }
+  size_t write(const uint8_t* data, const size_t length) override {
+    size_t written = 0;
+    while (written < length) {
+      const size_t wrote = out_.write(data + written, length - written);
+      if (wrote == 0) break;
+      written += wrote;
+    }
+    yield();
+    return written;
+  }
+
+ private:
+  Print& out_;
+};
 }  // namespace
 
 void CrossPointWebServer::handleBookmarksPage() const {
@@ -2308,15 +2367,20 @@ void CrossPointWebServer::handleBookmarkList() const {
   server->sendContent("[");
   WebJsonWriter json(*server);
   const auto& bookmarks = store.getBookmarks();
-  for (size_t i = 0; i < bookmarks.size(); ++i) {
+  // Same order as View Bookmarks on the reader.
+  const auto order = bookmarksort::makeRowOrder(bookmarks, static_cast<bookmarksort::Sort>(SETTINGS.bookmarkSortOrder));
+  for (size_t row = 0; row < bookmarks.size(); ++row) {
+    const size_t i = order ? order[row] : row;
     const Bookmark& bookmark = bookmarks[i];
-    if (i > 0) json.append(",");
+    if (row > 0) json.append(",");
     json.append("{\"index\":");
     json.appendUnsigned(i);
     json.append(",\"spine\":");
     json.appendUnsigned(bookmark.spineIndex);
     json.append(",\"position\":");
     json.appendUnsigned(bookmarkPosition(bookmark));
+    json.append(",\"paragraph\":");
+    json.appendUnsigned(bookmark.paragraphIndex);
     json.append(",\"chapter\":");
     json.appendJsonString(bookmark.chapterTitle);
     json.append(",\"text\":");
@@ -2331,34 +2395,16 @@ void CrossPointWebServer::handleBookmarkList() const {
 }
 
 void CrossPointWebServer::handleBookmarkRename() {
-  if (!server->hasArg("plain")) {
-    server->send(400, "text/plain", "Missing JSON body");
-    return;
-  }
-  const String body = server->arg("plain");
   JsonDocument doc;
-  if (deserializeJson(doc, body)) {
-    server->send(400, "text/plain", "Invalid JSON");
-    return;
-  }
+  BookmarkStore store;
+  size_t index = 0;
+  if (!openBookmarkRow(*server, doc, store, index)) return;
+
   std::string name = doc["name"] | std::string("");
   for (char& c : name)
     if (static_cast<unsigned char>(c) < 32) c = ' ';
   if (name.find_first_not_of(' ') == std::string::npos || name.size() >= BOOKMARK_SNIPPET_MAX) {
     server->send(400, "text/plain", "The name is empty or too long");
-    return;
-  }
-
-  BookmarkStore store;
-  if (!loadStoredBookmarks(store, doc["path"] | std::string(""), doc["type"] | std::string(""))) {
-    server->send(500, "text/plain", "Could not load this book's bookmarks");
-    return;
-  }
-  const size_t index = doc["index"] | SIZE_MAX;
-  const auto& bookmarks = store.getBookmarks();
-  if (index >= bookmarks.size() || bookmarks[index].spineIndex != (doc["spine"] | -1) ||
-      bookmarkPosition(bookmarks[index]) != (doc["position"] | UINT32_MAX)) {
-    server->send(409, "text/plain", "The bookmarks changed. Reload the page.");
     return;
   }
   if (!store.renameBookmark(index, name.c_str())) {
@@ -2367,6 +2413,99 @@ void CrossPointWebServer::handleBookmarkRename() {
     return;
   }
   server->send(200, "text/plain", "OK");
+}
+
+void CrossPointWebServer::handleBookmarkMove() {
+  JsonDocument doc;
+  BookmarkStore store;
+  size_t index = 0;
+  if (!openBookmarkRow(*server, doc, store, index)) return;
+
+  // Rows only match record order while the saved sort is Custom.
+  const size_t to = doc["to"] | SIZE_MAX;
+  if (SETTINGS.bookmarkSortOrder != static_cast<uint8_t>(bookmarksort::Sort::Custom) ||
+      to >= store.getBookmarks().size()) {
+    server->send(409, "text/plain", "The bookmarks changed. Reload the page.");
+    return;
+  }
+  if (!store.moveBookmark(index, to) || !store.flushSyncChanges()) {
+    LOG_ERR("WEB", "Cannot save bookmark move");
+    server->send(500, "text/plain", "Could not save the new order");
+    return;
+  }
+  server->send(200, "text/plain", "OK");
+}
+
+void CrossPointWebServer::handleBookmarkDelete() {
+  JsonDocument doc;
+  BookmarkStore store;
+  size_t index = 0;
+  if (!openBookmarkRow(*server, doc, store, index)) return;
+
+  if (!store.removeBookmarkAt(index) || !store.flushSyncChanges()) {
+    LOG_ERR("WEB", "Cannot delete bookmark");
+    server->send(500, "text/plain", "Could not delete the bookmark");
+    return;
+  }
+  server->send(200, "text/plain", "OK");
+}
+
+void CrossPointWebServer::handleBookmarkSortGet() const {
+  char json[16];
+  snprintf(json, sizeof(json), "{\"sort\":%u}", static_cast<unsigned>(SETTINGS.bookmarkSortOrder));
+  server->send(200, "application/json", json);
+}
+
+void CrossPointWebServer::handleBookmarkSortSet() {
+  JsonDocument doc;
+  if (!server->hasArg("plain") || deserializeJson(doc, server->arg("plain"))) {
+    server->send(400, "text/plain", "Invalid JSON");
+    return;
+  }
+  const int sort = doc["sort"] | -1;
+  if (sort < 0 || sort > static_cast<int>(bookmarksort::Sort::ZToA)) {
+    server->send(400, "text/plain", "Unknown sort");
+    return;
+  }
+  const uint8_t previous = SETTINGS.bookmarkSortOrder;
+  SETTINGS.bookmarkSortOrder = static_cast<uint8_t>(sort);
+  if (!SETTINGS.saveToFile()) {
+    SETTINGS.bookmarkSortOrder = previous;
+    LOG_ERR("WEB", "Cannot save bookmark sort");
+    server->send(500, "text/plain", "Could not save the sort");
+    return;
+  }
+  server->send(200, "text/plain", "OK");
+}
+
+// One file from inside a bookmarked EPUB, for the page preview. The browser
+// picks out the page, so the reader never downloads or lays out the whole book.
+void CrossPointWebServer::handleBookmarkEntry() const {
+  const String path = normalizeWebPath(server->arg("path"));
+  const std::string name = server->arg("name").c_str();
+  if (name.empty() || !isEpubFile(path) || isProtectedPath(path) || !Storage.exists(path.c_str())) {
+    server->send(404, "text/plain", "Not found");
+    return;
+  }
+  ZipFile zip(path.c_str());
+  size_t size = 0;
+  if (!zip.getInflatedFileSize(name.c_str(), &size) || size == 0) {
+    server->send(404, "text/plain", "Not found");
+    return;
+  }
+
+  // Always a plain download: nothing from inside a book may run as a page here.
+  server->sendHeader("X-Content-Type-Options", "nosniff");
+  server->sendHeader("Content-Disposition", "attachment");
+  server->setContentLength(size);
+  server->send(200, "application/octet-stream", "");
+  NetworkClient client = server->client();
+  BookEntryOutput output(client);
+  // A failure leaves the body short of Content-Length, which the page reports.
+  if (!zip.readFileToStream(name.c_str(), output, 1024)) {
+    LOG_ERR("WEB", "Cannot read %s from %s", name.c_str(), path.c_str());
+    client.stop();
+  }
 }
 
 void CrossPointWebServer::handleGetOpdsServers() const {

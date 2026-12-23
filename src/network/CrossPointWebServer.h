@@ -134,6 +134,11 @@ class CrossPointWebServer {
   void handleBookmarkBooks() const;
   void handleBookmarkList() const;
   void handleBookmarkRename();
+  void handleBookmarkMove();
+  void handleBookmarkDelete();
+  void handleBookmarkSortGet() const;
+  void handleBookmarkSortSet();
+  void handleBookmarkEntry() const;
   void handleFontList() const;
   void handleFontUpload();
   void handleFontUploadData();

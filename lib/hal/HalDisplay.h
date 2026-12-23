@@ -77,6 +77,12 @@ class HalDisplay {
   // Restore the controller's old-image plane from the saved Quick Resume frame.
   // Returns false when the SDK or panel cannot support a differential first paint.
   bool restoreVisibleFrame();
+
+  // X3 (UC8253) only: the next HALF paint drives every pixel to its target without
+  // trusting the controller's record of the old frame. Use it when a boot logo or
+  // sleep picture is still on the panel. Returns false where it is not supported.
+  bool scrubNextHalfRefresh();
+
   // Non-blocking refresh (shadow-free): starts the panel waveform and returns
   // while the panel refreshes on its own. The framebuffer must stay untouched
   // until waitRefreshComplete(), and the caller must rebuild the differential
@@ -154,6 +160,7 @@ class HalDisplay {
  private:
   void beginHardware();
   bool hardwareReady = false;
+  bool scrubPending = false;  // One-shot, set by scrubNextHalfRefresh()
 #if defined(FREEINK_DEVICE_X4PRO) && FREEINK_DEVICE_X4PRO && !defined(SIMULATOR)
   bool lastPaintWasPlainUi = false;
   bool readerRefresh = false;

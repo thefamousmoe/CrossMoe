@@ -1,5 +1,13 @@
 <div class="card">
       <h2>Bookmarks</h2>
-      <p class="family-meta">Open a book to rename its bookmarks. The names also show under View Bookmarks on your reader.</p>
+      <p class="family-meta">The list is in the same order as View Bookmarks on your reader. Sorting, moving, renaming and deleting here change it there too.</p>
+      <label class="sort">Sort
+        <select id="sort" disabled>
+          <option value="1">Book order</option>
+          <option value="0">Custom</option>
+          <option value="2">A to Z</option>
+          <option value="3">Z to A</option>
+        </select>
+      </label>
       <div id="books"><p class="empty">Loading...</p></div>
     </div>

@@ -5,13 +5,10 @@
 #include <I18n.h>
 #include <Logging.h>
 #include <Memory.h>
-#include <strings.h>
 
 #include <algorithm>
-#include <cctype>
 #include <cmath>
 #include <cstdio>
-#include <numeric>
 
 #include "../util/KeyboardEntryActivity.h"
 #include "CrossPointSettings.h"
@@ -28,25 +25,6 @@ namespace {
 constexpr fui::ActionId ACTION_ROW = 1;
 constexpr fui::ActionId ACTION_DELETE = 2;
 
-const char* rowLabel(const Bookmark& bookmark) {
-  if (bookmark.snippet[0] != '\0') return bookmark.snippet;
-  return bookmark.chapterTitle[0] != '\0' ? bookmark.chapterTitle : tr(STR_UNKNOWN_CHAPTER);
-}
-
-// Page text often opens with a quote mark; sort by the first word instead.
-const char* sortKey(const char* text) {
-  while (*text) {
-    const auto lead = static_cast<unsigned char>(*text);
-    if (lead == 0xE2 && static_cast<unsigned char>(text[1]) == 0x80 && text[2]) {
-      text += 3;  // U+2000..U+203F: curly quotes, dashes, ellipsis
-    } else if (lead < 0x80 && !isalnum(lead)) {
-      ++text;
-    } else {
-      break;
-    }
-  }
-  return text;
-}
 }  // namespace
 
 EpubReaderBookmarkListActivity::EpubReaderBookmarkListActivity(GfxRenderer& renderer, MappedInputManager& mappedInput,
@@ -93,32 +71,8 @@ size_t EpubReaderBookmarkListActivity::recordAt(const int row) const {
 }
 
 void EpubReaderBookmarkListActivity::applySort() {
-  rowOrder.reset();
-  rowOrderCount = 0;
-  const Sort sort = currentSort();
-  const size_t count = bookmarks.size();
-  if (sort == Sort::Custom || count < 2) return;
-  // Two bytes a row (2 KB at the bookmark limit), so records are never copied
-  // or reordered on disk just to view them another way.
-  rowOrder = makeUniqueNoThrow<uint16_t[]>(count);
-  if (!rowOrder) {
-    LOG_ERR("BKL", "OOM: sorting %u bookmarks; showing custom order", static_cast<unsigned>(count));
-    return;
-  }
-  rowOrderCount = count;
-  std::iota(rowOrder.get(), rowOrder.get() + count, static_cast<uint16_t>(0));
-  std::sort(rowOrder.get(), rowOrder.get() + count, [this, sort](const uint16_t a, const uint16_t b) {
-    const Bookmark& left = bookmarks[a];
-    const Bookmark& right = bookmarks[b];
-    if (sort == Sort::BookOrder) {
-      if (left.spineIndex != right.spineIndex) return left.spineIndex < right.spineIndex;
-      if (left.progress != right.progress) return left.progress < right.progress;
-    } else {
-      const int compared = strcasecmp(sortKey(rowLabel(left)), sortKey(rowLabel(right)));
-      if (compared != 0) return sort == Sort::AToZ ? compared < 0 : compared > 0;
-    }
-    return a < b;
-  });
+  rowOrder = bookmarksort::makeRowOrder(bookmarks, currentSort());
+  rowOrderCount = rowOrder ? bookmarks.size() : 0;
 }
 
 // Selects the row that shows this record and scrolls it into view.
@@ -398,7 +352,7 @@ void EpubReaderBookmarkListActivity::provideRow(void* user, const uint16_t index
   const float shown =
       self->epub ? self->epub->calculateProgress(bookmark.spineIndex, bookmark.progress) : bookmark.progress;
   snprintf(self->rowProgress, sizeof(self->rowProgress), "%d%%", static_cast<int>(std::lround(shown * 100.0)));
-  item.label = rowLabel(bookmark);
+  item.label = bookmarksort::rowLabel(bookmark);
   if (bookmark.snippet[0] != '\0') {
     item.subtitle = bookmark.chapterTitle[0] != '\0' ? bookmark.chapterTitle : tr(STR_UNKNOWN_CHAPTER);
   }

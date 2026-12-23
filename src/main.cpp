@@ -2091,10 +2091,15 @@ void setup() {
     // Boot to home screen if no book is open, last sleep was not from reader, back button is held, or reader activity
     // crashed (indicated by readerActivityLoadCount > 0)
     // Use the first Home paint to clean any retained sleep image without a restored baseline.
-    const auto homeRefreshMode = x3WakeNeedsRefresh || (resume == BootResume::SplashlessWake &&
-                                                        shouldClearX4WakeGhosting() && !x4WakeCanFastPaint)
-                                     ? HalDisplay::HALF_REFRESH
-                                     : HalDisplay::FAST_REFRESH;
+    bool scrubFirstHome = false;
+#ifndef SIMULATOR
+    // The boot logo or sleep picture is still on the X3 panel.
+    if (resume == BootResume::Splash || x3WakeNeedsRefresh) scrubFirstHome = display.scrubNextHalfRefresh();
+#endif
+    const bool cleanFirstHome =
+        scrubFirstHome || x3WakeNeedsRefresh ||
+        (resume == BootResume::SplashlessWake && shouldClearX4WakeGhosting() && !x4WakeCanFastPaint);
+    const auto homeRefreshMode = cleanFirstHome ? HalDisplay::HALF_REFRESH : HalDisplay::FAST_REFRESH;
     activityManager.goHome(HomeMenuItem::NONE, homeRefreshMode);
   } else {
     // Clear app state to avoid getting into a boot loop if the epub doesn't load

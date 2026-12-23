@@ -34,13 +34,13 @@ PLUGIN_HOST_SCRIPT = '<script src="/js/plugin-host.js"></script>'
 
 # slug -> (generated identifier, <title>, active nav, extra <head> markup)
 PAGES = {
-    "runner":   ("RunnerPageHtml",   "Plugins - CrossInk",           "plugins",  PLUGIN_HOST_SCRIPT),
-    "plugins":  ("PluginsPageHtml",  "Plugins - CrossInk",           "plugins",  PLUGIN_HOST_SCRIPT),
-    "home":     ("HomePageHtml",     "CrossInk",                     "home",     ""),
-    "files":    ("FilesPageHtml",    "Files - CrossInk",             "files",    '<script src="/js/jszip.min.js"></script>' + PLUGIN_HOST_SCRIPT),
-    "settings": ("SettingsPageHtml", "Settings - CrossInk Reader",   "settings", PLUGIN_HOST_SCRIPT),
-    "fonts":    ("FontsPageHtml",    "Fonts - CrossInk",             "fonts",    ""),
-    "bookmarks": ("BookmarksPageHtml", "Bookmarks - CrossInk",         "bookmarks", ""),
+    "runner":   ("RunnerPageHtml",   "Plugins - CrossMoe",           "plugins",  PLUGIN_HOST_SCRIPT),
+    "plugins":  ("PluginsPageHtml",  "Plugins - CrossMoe",           "plugins",  PLUGIN_HOST_SCRIPT),
+    "home":     ("HomePageHtml",     "CrossMoe",                     "home",     ""),
+    "files":    ("FilesPageHtml",    "Files - CrossMoe",             "files",    '<script src="/js/jszip.min.js"></script>' + PLUGIN_HOST_SCRIPT),
+    "settings": ("SettingsPageHtml", "Settings - CrossMoe Reader",   "settings", PLUGIN_HOST_SCRIPT),
+    "fonts":    ("FontsPageHtml",    "Fonts - CrossMoe",             "fonts",    ""),
+    "bookmarks": ("BookmarksPageHtml", "Bookmarks - CrossMoe",         "bookmarks", ""),
 }
 
 PRESERVE_TAGS = "pre|code|textarea|script|style"

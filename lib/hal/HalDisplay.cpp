@@ -130,7 +130,10 @@ EInkDisplay::RefreshMode convertRefreshMode(HalDisplay::RefreshMode mode) {
 void HalDisplay::displayBuffer(HalDisplay::RefreshMode mode, bool turnOffScreen) {
   HalSpiBus::Lock spiLock;
 
-  if (gpio.deviceIsX3() && mode == RefreshMode::HALF_REFRESH) {
+  // A resync would turn HALF back into a full sync from an assumed white screen.
+  const bool scrub = scrubPending;
+  scrubPending = false;
+  if (gpio.deviceIsX3() && mode == RefreshMode::HALF_REFRESH && !scrub) {
     einkDisplay.requestResync(1);
   }
 
@@ -173,6 +176,15 @@ bool HalDisplay::restoreVisibleFrame() {
   HalSpiBus::Lock spiLock;
   return restoreVisibleFrameIfSupported(einkDisplay);
 #endif
+}
+
+bool HalDisplay::scrubNextHalfRefresh() {
+  const char* controller = getControllerName();
+  if (!gpio.deviceIsX3() || !controller || std::strcmp(controller, "UC8253") != 0) return false;
+  HalSpiBus::Lock spiLock;
+  einkDisplay.skipInitialResync();
+  scrubPending = true;
+  return true;
 }
 
 void HalDisplay::displayBufferAsync(HalDisplay::RefreshMode mode) {
