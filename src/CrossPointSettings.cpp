@@ -554,14 +554,24 @@ void CrossPointSettings::toJson(JsonDocument& doc) const {
   doc["clockDateHasBeenSynced"] = clockDateHasBeenSynced;
   doc["screenInverted"] = screenInverted;
   doc["autoRotateLastOn"] = autoRotateLastOn;
+  if (darkModeAppliedBoundary != 0) doc["darkModeAppliedBoundary"] = darkModeAppliedBoundary;
   doc["pluginsEnabled"] = pluginsEnabled;
   doc["pluginHubPromptHidden"] = pluginHubPromptHidden;
+}
+
+bool CrossPointSettings::slideSwitchControlsDarkMode() const {
+#if FREEINK_DEVICE_PICCO
+  return gpio.hasToggleSwitch() && slideSwitchAction == static_cast<uint8_t>(SlideSwitchAction::NightMode);
+#else
+  return false;
+#endif
 }
 
 bool CrossPointSettings::fromJson(JsonVariantConst doc, bool importingCrossPoint) {
   std::lock_guard<std::mutex> lock(_mutex);
   // Old settings files must not retain a previously selected runtime override.
   wifiTransmitPower = 0;
+  batteryLogging = 0;
   bool needsResave = false;
   auto clamp = [](const uint8_t value, const uint8_t maxValue, const uint8_t fallback) {
     return value < maxValue ? value : fallback;
@@ -576,6 +586,7 @@ bool CrossPointSettings::fromJson(JsonVariantConst doc, bool importingCrossPoint
   autoRotateLastOn = doc["autoRotateLastOn"] | static_cast<uint8_t>(AUTO_ROTATE_ALL);
   if (autoRotateLastOn == AUTO_ROTATE_OFF || autoRotateLastOn > AUTO_ROTATE_SIDEWAYS)
     autoRotateLastOn = AUTO_ROTATE_ALL;
+  darkModeAppliedBoundary = doc["darkModeAppliedBoundary"] | uint64_t{0};
 
   forEachBaseSetting([&](const SettingInfo& info) {
     if (!info.key || (!info.valuePtr && !info.value16Ptr && !info.stringOffset)) return;

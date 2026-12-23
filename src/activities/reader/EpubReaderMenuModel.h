@@ -3,6 +3,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <cstring>
 
 enum class EpubReaderMenuAction : uint8_t {
   SELECT_CHAPTER,
@@ -37,6 +38,7 @@ enum class EpubReaderMenuAction : uint8_t {
   RESET_BOOK_READER_SETTINGS,
   ZOOM_IMAGE,
   SEARCH_BOOK,
+  SET_BOOK_READER_SETTINGS_AS_DEFAULT,
 };
 
 enum class ReaderDrawerTab : uint8_t { Font = 0, Layout = 1, More = 2, Location = 3, Settings = 4, Count };
@@ -47,8 +49,6 @@ constexpr ReaderDrawerTab adjacentReaderDrawerTab(const ReaderDrawerTab tab, con
   return static_cast<ReaderDrawerTab>((current + (forward ? 1 : READER_DRAWER_TAB_COUNT - 1)) %
                                       READER_DRAWER_TAB_COUNT);
 }
-constexpr uint16_t READER_AUTO_PAGE_TURN_MIN_SECONDS = 5;
-constexpr uint16_t READER_AUTO_PAGE_TURN_MAX_SECONDS = 120;
 
 enum class ReaderDrawerPane : uint8_t {
   Root = 0,
@@ -163,6 +163,7 @@ enum class ReaderDrawerCatalogItem : uint8_t {
   ZoomImage,
   AutoRotate,
   RotationDelay,
+  SetBookReaderSettingsAsDefault,
 };
 
 struct ReaderDrawerAvailability {
@@ -176,6 +177,7 @@ struct ReaderDrawerAvailability {
   bool globalStatsEnabled = true;
   bool bookStatsEnabled = true;
   bool hasMotionSensor = false;  // Auto-Rotate rows need the IMU
+  bool hasBookReaderOverrides = false;
 };
 
 struct ReaderDrawerTabCatalog {
@@ -266,6 +268,7 @@ constexpr ReaderDrawerCatalog makeReaderDrawerCatalog(const ReaderDrawerAvailabi
   settings.add(ReaderDrawerCatalogItem::DeleteCache);
   if (available.globalStatsEnabled && available.bookStatsEnabled) settings.add(ReaderDrawerCatalogItem::DeleteStats);
   settings.add(ReaderDrawerCatalogItem::ResetBookReaderSettings);
+  if (available.hasBookReaderOverrides) settings.add(ReaderDrawerCatalogItem::SetBookReaderSettingsAsDefault);
   return catalog;
 }
 
@@ -390,6 +393,13 @@ inline void restoreReaderDraftFont(ReaderSettingsDraft& draft, const ReaderSetti
   draft.fontFamily = lastGood.fontFamily;
   draft.readerFontPointSize = lastGood.readerFontPointSize;
   draft.sdFontFamilyName = lastGood.sdFontFamilyName;
+}
+
+// A size picked from the installed family can be applied when the book resumes,
+// even if the drawer lacked enough memory to draw its optional sample.
+inline void restoreUnpreviewedSdFamily(ReaderSettingsDraft& draft, const ReaderSettingsDraft& lastGood) {
+  if (draft.sdFontFamilyName[0] && std::strcmp(draft.sdFontFamilyName.data(), lastGood.sdFontFamilyName.data()) != 0)
+    restoreReaderDraftFont(draft, lastGood);
 }
 
 enum class ReaderSettingsChangeMask : uint8_t {

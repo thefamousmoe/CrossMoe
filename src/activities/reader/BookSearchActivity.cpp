@@ -129,7 +129,7 @@ void BookSearchActivity::searchNextChapter() {
   const size_t hitsBefore = scanner.hits.size();
   const auto entry = epub->getSpineItem(nextSpine);
   scanner.beginChapter(static_cast<uint16_t>(nextSpine));
-  if (!entry.href.empty() && !epub->readItemContentsToStream(entry.href, scanner, 1024, /*allowEarlyStop=*/true)) {
+  if (!entry.href.empty() && !epub->readItemContentsToStream(entry.href, scanner, 1024, Epub::StreamEarlyStop::Probe)) {
     LOG_ERR("SRCH", "Could not read chapter %d (%s)", nextSpine, entry.href.c_str());
   }
   scanner.endChapter();

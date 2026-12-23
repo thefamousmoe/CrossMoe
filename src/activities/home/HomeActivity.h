@@ -32,6 +32,7 @@ class HomeActivity final : public Activity {
  private:
 #ifdef SIMULATOR
   friend struct BookmarkListSmokeTest;
+  friend struct EpubReaderCompletionSmokeTest;
   friend struct PluginCatalogSmokeTest;
   friend struct ScreenCalibrationSmokeTest;
 #endif
@@ -43,6 +44,7 @@ class HomeActivity final : public Activity {
   // Highlighted menu icon when Swap Side and Front Buttons is on. selectorIndex
   // then always holds the book, so both stay highlighted at once.
   int carouselMenuIndex = 0;
+  int heldCoverIndex = -1;
   int carouselCoverTouchDownIndex = -1;
   bool carouselCoverTouchDownWasSelected = false;
   // Touch menus use a momentary pressed state. Keep it separate from the
@@ -107,14 +109,14 @@ class HomeActivity final : public Activity {
   const HomeMenuItem initialMenuItem;
   std::string initialBookPath;
 
-  void onSelectBook(const std::string& path);
-  void onFileBrowserOpen();
-  void onMinimalBrowseOpen();
+  void openHomeBook(const std::string& path);
+  static void onFileBrowserOpen();
+  static void onMinimalBrowseOpen();
   void onContinueReading();
-  void onLibraryOpen();
-  void onSettingsOpen();
-  void onFileTransferOpen();
-  void onPluginsOpen();
+  static void onLibraryOpen();
+  static void onSettingsOpen();
+  static void onFileTransferOpen();
+  static void onPluginsOpen();
   void onReadingStatsOpen();
   void onSavedItemsOpen();
 
@@ -129,8 +131,8 @@ class HomeActivity final : public Activity {
   bool allocateCarouselFrameSlots(int targetFrameCount);
   bool saveCarouselFrameToDisk(uint64_t cacheKeyHash, int bookCount, int bookIdx, int slotIdx);
   bool loadCarouselFrameFromDisk(uint64_t cacheKeyHash, int bookCount, int bookIdx, int slotIdx);
-  int chooseCarouselEvictionSlot(int centerIdx, int bookCount,
-                                 std::optional<int> protectedBookIdx = std::nullopt) const;
+  static int chooseCarouselEvictionSlot(int centerIdx, int bookCount,
+                                        std::optional<int> protectedBookIdx = std::nullopt);
   void renderCarouselFrameToCurrentBuffer(int bookIdx);
   void renderCarouselFrame(int bookIdx, int slotIdx);
   bool usesSwappedCarouselButtons() const;
@@ -143,6 +145,9 @@ class HomeActivity final : public Activity {
   // Returns true when Home needs a repaint for new artwork or to clear progress.
   bool loadCoverGridThumbnails();
   void activateCoverGridSelection();
+  bool handleCoverLongPress();
+  void showBookActionMenu(int index);
+  void reloadAfterBookAction(const std::string& bookPath);
   void loadAllBookStats();
   void loadRecentCovers(int coverHeight);
 

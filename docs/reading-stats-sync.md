@@ -54,7 +54,9 @@ behavior; see [Plugins](./sd-plugins.md).
 ### Sync on Sleep
 
 With an account configured, turn on **Settings > System > Sync Server >
-Sync on Sleep** to try syncing when the reader goes to sleep with an EPUB open.
+Sync on Sleep** and confirm the prompt. Sync runs only when the device goes to
+sleep with the EPUB page visible. Close the reader menu before sleeping to sync
+the book.
 It is off by default and turns off if you change the server URL or username.
 On sleep, the reader can send its saved position if it is further through the
 book. It leaves positions that are the same or further ahead on the server
@@ -68,8 +70,12 @@ remain on the reader.
 On compatible servers, **Bookmarks** under **What to Sync** lets sleep sync
 exchange bookmarks. It is off by default. **Clippings** and **Reading Stats**
 keep their separate opt-ins; when enabled, sleep sync can exchange the book's
-clippings and upload a small batch of pending reading sessions. Larger uploads
-can continue next time.
+clippings, send its saved reading stats and device-wide reading totals, and
+upload a small batch of pending reading sessions. The totals upload includes
+unsent reading time for today and yesterday, so reading across midnight counts
+on both days. Sleep sync attempts the uploads before downloading bookmarks and
+clippings, within its sleep time budget. Use **Sync Reading Stats** to catch up
+on older daily history or a large backlog.
 
 ## Sync Books
 
@@ -204,3 +210,13 @@ stats. Opening Nearby Stats Sync creates the folder again.
 To reset this reader's own totals, use **Settings > System > Reading Stats >
 All-time Stats > Reset All-time Stats**. Deleting books from the SD card does not
 delete their history from the sync server.
+
+### Books marked finished without reading progress
+
+Use **Mark as Finished** on the reader, then **Sync Book** or **File Transfer >
+Sync Reading Stats** with Reading Stats sync enabled. CrossPoint Sync can list
+the book as finished without a saved reading position. CrossInk uses the saved
+finish date or falls back to today in the reader's configured time zone. A date
+you set in the book's reading stats is preserved. Turn on **Send Document
+Metadata** in your sync server settings to include the book's title, author,
+and filename. This sends no full SD folder path or reading position.

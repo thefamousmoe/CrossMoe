@@ -23,7 +23,6 @@ class EpubReaderBookmarkListActivity final : public Activity {
                                  std::shared_ptr<Epub> epub = nullptr);
 
   void onEnter() override;
-  void onExit() override;
   void loop() override;
   void render(RenderLock&&) override;
   bool isReaderActivity() const override { return true; }
