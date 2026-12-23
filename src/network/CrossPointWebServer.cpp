@@ -43,6 +43,7 @@
 #include <string_view>
 
 #include "AppVersion.h"
+#include "BookmarkStore.h"
 #include "CrossPointSettings.h"
 #include "FontInstaller.h"
 #include "OpdsServerStore.h"
@@ -54,6 +55,7 @@
 #include "WifiCredentialStore.h"
 #include "activities/boot_sleep/ImageFolderIndex.h"
 #include "components/HeaderDate.h"
+#include "html/BookmarksPageHtml.generated.h"
 #include "html/FilesPageHtml.generated.h"
 #include "html/FontsPageHtml.generated.h"
 #include "html/HomePageHtml.generated.h"
@@ -612,6 +614,14 @@ void CrossPointWebServer::begin() {
       [this] { handleFontUploadData(); });
   server->on("/api/fonts/delete", HTTP_POST, [this] {
     if (!webtransfer::rejectMutationDuringWebSocketUpload(*server)) handleFontDelete();
+  });
+
+  // Bookmark endpoints
+  server->on("/bookmarks", HTTP_GET, [this] { handleBookmarksPage(); });
+  server->on("/api/bookmarks", HTTP_GET, [this] { handleBookmarkBooks(); });
+  server->on("/api/bookmarks/list", HTTP_GET, [this] { handleBookmarkList(); });
+  server->on("/api/bookmarks/rename", HTTP_POST, [this] {
+    if (!webtransfer::rejectMutationDuringWebSocketUpload(*server)) handleBookmarkRename();
   });
 
   // OPDS server endpoints
@@ -2212,6 +2222,152 @@ void CrossPointWebServer::handlePostSettings() {
 }
 
 // ---- OPDS Server API ----
+
+namespace {
+// Progress as sent to the page, to check that an index still means the same row.
+uint32_t bookmarkPosition(const Bookmark& bookmark) {
+  return static_cast<uint32_t>(std::clamp(bookmark.progress, 0.0f, 1.0f) * 1000000.0f + 0.5f);
+}
+
+// Loads one book's bookmarks. Title and author come from the stored file, since
+// saving writes them back.
+bool loadStoredBookmarks(BookmarkStore& store, const std::string& path, const std::string& type) {
+  struct Search {
+    const std::string& path;
+    const std::string& type;
+    std::string title;
+    std::string author;
+    bool found;
+  } search{path, type, {}, {}, false};
+  const bool scanned = BookmarkStore::forEachBookmarkedBook(
+      [](void* context, const BookmarkedBookEntry& book) {
+        auto& wanted = *static_cast<Search*>(context);
+        if (book.bookPath != wanted.path || book.bookType != wanted.type) return true;
+        wanted.title = book.bookTitle;
+        wanted.author = book.bookAuthor;
+        wanted.found = true;
+        return false;
+      },
+      &search);
+  return scanned && search.found && store.loadForBook(path, search.title, search.author, type);
+}
+}  // namespace
+
+void CrossPointWebServer::handleBookmarksPage() const {
+  sendStaticContent(server.get(), BookmarksPageHtml, sizeof(BookmarksPageHtml), BookmarksPageHtmlETag);
+}
+
+void CrossPointWebServer::handleBookmarkBooks() const {
+  server->setContentLength(CONTENT_LENGTH_UNKNOWN);
+  server->send(200, "application/json", "");
+  server->sendContent("[");
+
+  WebJsonWriter json(*server);
+  struct Output {
+    WebJsonWriter& json;
+    bool any;
+  } output{json, false};
+  // One book at a time: no list of every title and path is held while Wi-Fi is up.
+  const bool scanned = BookmarkStore::forEachBookmarkedBook(
+      [](void* context, const BookmarkedBookEntry& book) {
+        auto& out = *static_cast<Output*>(context);
+        if (out.any) out.json.append(",");
+        out.any = true;
+        out.json.append("{\"path\":");
+        out.json.appendJsonString(book.bookPath.c_str());
+        out.json.append(",\"title\":");
+        out.json.appendJsonString(book.bookTitle.c_str());
+        out.json.append(",\"type\":");
+        out.json.appendJsonString(book.bookType.c_str());
+        out.json.append(",\"count\":");
+        out.json.appendUnsigned(book.count);
+        out.json.append("}");
+        out.json.flush();
+        yield();
+        return true;
+      },
+      &output);
+  if (!scanned) LOG_ERR("WEB", "Could not read the bookmark folder");
+  json.append("]");
+  json.flush();
+  server->sendContent("");
+}
+
+void CrossPointWebServer::handleBookmarkList() const {
+  const std::string path = server->arg("path").c_str();
+  const std::string type = server->arg("type").c_str();
+  BookmarkStore store;
+  if (!loadStoredBookmarks(store, path, type)) {
+    LOG_ERR("WEB", "Cannot load bookmarks: %s", path.c_str());
+    server->send(500, "text/plain", "Could not load this book's bookmarks");
+    return;
+  }
+
+  server->setContentLength(CONTENT_LENGTH_UNKNOWN);
+  server->send(200, "application/json", "");
+  server->sendContent("[");
+  WebJsonWriter json(*server);
+  const auto& bookmarks = store.getBookmarks();
+  for (size_t i = 0; i < bookmarks.size(); ++i) {
+    const Bookmark& bookmark = bookmarks[i];
+    if (i > 0) json.append(",");
+    json.append("{\"index\":");
+    json.appendUnsigned(i);
+    json.append(",\"spine\":");
+    json.appendUnsigned(bookmark.spineIndex);
+    json.append(",\"position\":");
+    json.appendUnsigned(bookmarkPosition(bookmark));
+    json.append(",\"chapter\":");
+    json.appendJsonString(bookmark.chapterTitle);
+    json.append(",\"text\":");
+    json.appendJsonString(bookmark.snippet);
+    json.append((bookmark.timestamp & BOOKMARK_FLAG_RENAMED) ? ",\"renamed\":true}" : ",\"renamed\":false}");
+    json.flush();
+    yield();
+  }
+  json.append("]");
+  json.flush();
+  server->sendContent("");
+}
+
+void CrossPointWebServer::handleBookmarkRename() {
+  if (!server->hasArg("plain")) {
+    server->send(400, "text/plain", "Missing JSON body");
+    return;
+  }
+  const String body = server->arg("plain");
+  JsonDocument doc;
+  if (deserializeJson(doc, body)) {
+    server->send(400, "text/plain", "Invalid JSON");
+    return;
+  }
+  std::string name = doc["name"] | std::string("");
+  for (char& c : name)
+    if (static_cast<unsigned char>(c) < 32) c = ' ';
+  if (name.find_first_not_of(' ') == std::string::npos || name.size() >= BOOKMARK_SNIPPET_MAX) {
+    server->send(400, "text/plain", "The name is empty or too long");
+    return;
+  }
+
+  BookmarkStore store;
+  if (!loadStoredBookmarks(store, doc["path"] | std::string(""), doc["type"] | std::string(""))) {
+    server->send(500, "text/plain", "Could not load this book's bookmarks");
+    return;
+  }
+  const size_t index = doc["index"] | SIZE_MAX;
+  const auto& bookmarks = store.getBookmarks();
+  if (index >= bookmarks.size() || bookmarks[index].spineIndex != (doc["spine"] | -1) ||
+      bookmarkPosition(bookmarks[index]) != (doc["position"] | UINT32_MAX)) {
+    server->send(409, "text/plain", "The bookmarks changed. Reload the page.");
+    return;
+  }
+  if (!store.renameBookmark(index, name.c_str())) {
+    LOG_ERR("WEB", "Cannot save bookmark name");
+    server->send(500, "text/plain", "Could not save the name");
+    return;
+  }
+  server->send(200, "text/plain", "OK");
+}
 
 void CrossPointWebServer::handleGetOpdsServers() const {
   const auto& servers = OPDS_STORE.getServers();

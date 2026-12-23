@@ -130,6 +130,10 @@ class CrossPointWebServer {
 
   // Font management handlers
   void handleFontsPage() const;
+  void handleBookmarksPage() const;
+  void handleBookmarkBooks() const;
+  void handleBookmarkList() const;
+  void handleBookmarkRename();
   void handleFontList() const;
   void handleFontUpload();
   void handleFontUploadData();

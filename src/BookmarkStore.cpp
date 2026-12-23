@@ -1077,6 +1077,21 @@ bool BookmarkStore::hasAnyBookmarks() {
   return found;
 }
 
+bool BookmarkStore::forEachBookmarkedBook(const BookVisitor visit, void* context) {
+  if (!Storage.exists(BOOKMARKS_DIR)) return true;
+  FsFile dir = Storage.open(BOOKMARKS_DIR);
+  if (!dir) return false;
+  BookmarkFileHeader header;
+  while (nextBookmarkHeader(dir, &header)) {
+    if (header.path.empty() || header.count == 0 || !Storage.exists(header.path.c_str())) continue;
+    const BookmarkedBookEntry book{header.title, header.author, header.path, header.bookType, header.count};
+    if (!visit(context, book)) break;
+  }
+  const bool failed = dir.allocationFailed() || dir.iterationFailed();
+  dir.close();
+  return !failed;
+}
+
 bool BookmarkStore::getAllBookmarkedBooks(std::vector<BookmarkedBookEntry>& out) {
   if (!Storage.exists(BOOKMARKS_DIR)) return true;
   FsFile dir = Storage.open(BOOKMARKS_DIR);

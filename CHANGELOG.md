@@ -1,14 +1,16 @@
 ## [CrossMoe 1.3.0] - 2026-12-23
 
-Release candidate 2.
+Release candidate 3.
 
 ### Added
 
 - Everything in [CrossInk 2.1.0](https://github.com/uxjulia/CrossInk/releases/tag/v2.1.0), including Prepare Books While Charging, a Dark Mode schedule, WPM in the status bar and Set as Default Reader Settings. Its full list is further down.
 - View Bookmarks options: hold Select on a bookmark to Rename, Move, Delete or Sort. Sort by Book order, Custom (the order you arrange), A–Z or Z–A; the choice is used for every book. Names and order stay on the device and are not synced.
+- Rename bookmarks from the web portal: the new Bookmarks page at `crosspoint.local/bookmarks` lists your books with bookmarks. A name saved there shows on the reader too.
 
 ### Changed
 
+- The boot screen shows the CrossMoe logo and name. A custom boot screen, if you use one, still replaces it, and the sleep screen is unchanged.
 - Holding Select on a bookmark opens the options above. It used to go straight to deleting it.
 - CrossMoe is now based on CrossInk 2.1.0. Sync on Sleep is CrossInk's final version of it.
 - Each book is indexed again the first time you open it.

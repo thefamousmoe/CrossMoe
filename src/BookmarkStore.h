@@ -174,6 +174,12 @@ class BookmarkStore {
   static bool commitRenameMigration(RenameMigration& migration);
   static bool rollbackRenameMigration(RenameMigration& migration);
 
+  // Visits each stored bookmark file's header without collecting a list, for
+  // callers that stream. Return false to stop. Missing books are skipped; a
+  // book with an old and a new file can be visited twice.
+  using BookVisitor = bool (*)(void* context, const BookmarkedBookEntry& book);
+  static bool forEachBookmarkedBook(BookVisitor visit, void* context);
+
   // Scan /.crosspoint/bookmarks/ and populate `out` with one entry per book that has bookmarks.
   // Reads only the file header (does not load full bookmark records).
   // Caller should reserve `out` before calling.
