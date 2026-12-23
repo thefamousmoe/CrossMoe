@@ -10744,7 +10744,7 @@ class SimulatorSmokeTest {
         checkSupportExport(false);
         priorSupportExport = Storage.readFile(SupportInfo::Path).c_str();
         // A directory at the temp filename deterministically rejects the HAL write.
-        if (!Storage.mkdir(SupportInfo::TempPath) || !Storage.writeFile("/crossink-support.json.tmp/blocker", "test"))
+        if (!Storage.mkdir(SupportInfo::TempPath) || !Storage.writeFile("/crossmoe-support.json.tmp/blocker", "test"))
           fail("Support failure fixture failed");
         supportOpenScope();
         break;
@@ -10760,7 +10760,7 @@ class SimulatorSmokeTest {
       }
         if (std::string(Storage.readFile(SupportInfo::Path).c_str()) != priorSupportExport)
           fail("Failed export destroyed prior file");
-        if (!Storage.remove("/crossink-support.json.tmp/blocker") || !Storage.rmdir(SupportInfo::TempPath))
+        if (!Storage.remove("/crossmoe-support.json.tmp/blocker") || !Storage.rmdir(SupportInfo::TempPath))
           fail("Support failure fixture cleanup failed");
         if (static_cast<AboutActivity*>(activityManager.simulatorCurrentActivity())->simulatorExportStatus() !=
             StrId::STR_SUPPORT_FAILED)

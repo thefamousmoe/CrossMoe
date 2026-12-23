@@ -65,7 +65,7 @@ bool globalWithDaily(char* out, size_t capacity, const char* deviceId, const Glo
   char counterId[33];
   s.counterId.hex(counterId);
   w.add(
-      "{\"device_id\":\"%s\",\"device\":\"CrossInk\",\"v\":5,\"sessions\":%lu,\"seconds\":%lu,\"pages\":%lu,"
+      "{\"device_id\":\"%s\",\"device\":\"CrossMoe\",\"v\":5,\"sessions\":%lu,\"seconds\":%lu,\"pages\":%lu,"
       "\"completed\":%lu,\"counter_id\":\"%s\"",
       deviceId, static_cast<unsigned long>(s.totalSessions), static_cast<unsigned long>(s.totalReadingSeconds),
       static_cast<unsigned long>(s.totalPagesTurned), static_cast<unsigned long>(s.completedBooks), counterId);

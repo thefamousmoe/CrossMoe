@@ -129,6 +129,12 @@ def get_crossink_version(project_dir):
     return config.get('crossink', 'version')
 
 
+def get_crossmoe_build_number(project_dir):
+    config = _read_ini(project_dir)
+    number = config.get('crossink', 'build', fallback='')
+    return number if number.isdigit() else ''
+
+
 def get_release_candidate_version(project_dir):
     short_hash = os.environ.get('CROSSINK_RC_HASH') or get_git_short_hash(project_dir)
     base_version = re.sub(r'-RC$', '', get_crossink_version(project_dir), flags=re.IGNORECASE)
@@ -189,6 +195,7 @@ def inject_version(env):
         ('CROSSINK_SDK_SHA', f'\\"{sdk_sha}\\"'),
         ('CROSSINK_GIT_SHA', f'\\"{get_git_short_sha(project_dir)}\\"'),
         ('CROSSINK_GIT_DIRTY', f'\\"{get_git_dirty(project_dir)}\\"'),
+        ('CROSSINK_BUILD_NUMBER', f'\\"{get_crossmoe_build_number(project_dir)}\\"'),
     ]
 
     if pioenv in {'default', 'sticky', 'x4-pro', 'x4-classic', 'picco', 'eego_a4'}:

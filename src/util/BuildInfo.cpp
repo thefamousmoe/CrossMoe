@@ -1,6 +1,9 @@
 #include <AppVersion.h>
 
 // Only this translation unit receives the changing version and Git defines.
+#ifndef CROSSINK_BUILD_NUMBER
+#define CROSSINK_BUILD_NUMBER ""
+#endif
 #ifndef CROSSINK_VERSION
 #define CROSSINK_VERSION "dev"
 #endif
@@ -23,7 +26,8 @@
 namespace AppVersion {
 const char* version() { return CROSSINK_VERSION; }
 const char* versionLabel() { return "CrossMoe " CROSSINK_VERSION; }
-const char* userAgent() { return "CrossInk-ESP32-" CROSSINK_VERSION; }
+const char* userAgent() { return "CrossMoe-ESP32-" CROSSINK_VERSION; }
+const char* buildNumber() { return CROSSINK_BUILD_NUMBER; }
 const char* supportVersion() { return CROSSINK_SUPPORT_VERSION; }
 const char* sdkSha() { return CROSSINK_SDK_SHA; }
 const char* gitSha() { return CROSSINK_GIT_SHA; }

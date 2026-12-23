@@ -272,16 +272,21 @@ const char* CrossPointSettings::getDefaultDeviceName() {
 #if (defined(FREEINK_DEVICE_X4CLASSIC) && FREEINK_DEVICE_X4CLASSIC) || defined(SIMULATOR_DEVICE_X4_CLASSIC)
   return "X4 Classic";
 #elif defined(FREEINK_DEVICE_EEGO_A4) && FREEINK_DEVICE_EEGO_A4
-  return "Crossink EEGO A4";
+  return "CrossMoe EEGO A4";
 #endif
   if (BoardConfig::isSticky()) return "Sticky";
-  if (BoardConfig::isX4Pro()) return "CrossInk X4 Pro";
-  if (gpio.deviceIsX3()) return "CrossInk X3";
-  if (gpio.deviceIsX4()) return "CrossInk X4";
-  return "CrossInk";
+  if (BoardConfig::isX4Pro()) return "CrossMoe X4 Pro";
+  if (gpio.deviceIsX3()) return "CrossMoe X3";
+  if (gpio.deviceIsX4()) return "CrossMoe X4";
+  return "CrossMoe";
 }
 
 const char* CrossPointSettings::getEffectiveDeviceName() const {
+  // Saving the Device Name screen unchanged stored the old default; treat that
+  // as no name of its own. A name the reader typed is kept.
+  for (const char* oldDefault : {"CrossInk X3", "CrossInk X4", "CrossInk X4 Pro", "CrossInk"}) {
+    if (std::strcmp(deviceName, oldDefault) == 0) return getDefaultDeviceName();
+  }
   return isValidDeviceName(deviceName) ? deviceName : getDefaultDeviceName();
 }
 

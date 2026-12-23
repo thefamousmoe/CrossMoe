@@ -235,7 +235,12 @@ void AboutActivity::provideRow(void* user, uint16_t index, fui::ListItem& item) 
       break;
 #endif
     case Firmware:
-      item.subtitle = AppVersion::version();
+      if (AppVersion::buildNumber()[0]) {
+        snprintf(buf, size, tr(STR_ABOUT_VERSION_BUILD_FORMAT), AppVersion::version(), AppVersion::buildNumber());
+        item.subtitle = buf;
+      } else {
+        item.subtitle = AppVersion::version();
+      }
       break;
     case Build:
       snprintf(buf, size, "%s / %s / %s", CROSSINK_FIRMWARE_DEVICE_TYPE, AppVersion::gitSha(),

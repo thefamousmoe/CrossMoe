@@ -1885,7 +1885,7 @@ void setup() {
   }
 
   applyDarkModeSchedule(/*atBoot=*/true);
-  LOG_DBG("MAIN", "Starting CrossInk version %s", AppVersion::version());
+  LOG_DBG("MAIN", "Starting CrossMoe version %s", AppVersion::version());
   logMemoryStats("Boot");
 
   // Resolve the single boot-presentation decision. Skipping the splash also
