@@ -23,6 +23,7 @@ class EpubReaderBookmarkListActivity final : public Activity {
                                  std::shared_ptr<Epub> epub = nullptr);
 
   void onEnter() override;
+  void onExit() override;
   void loop() override;
   void render(RenderLock&&) override;
   bool isReaderActivity() const override { return true; }
@@ -37,8 +38,19 @@ class EpubReaderBookmarkListActivity final : public Activity {
   std::shared_ptr<Epub> epub;
   // SDK rowProvider consumes this buffer before requesting the next row.
   char rowProgress[16]{};
+  // Values are persisted in CrossPointSettings::bookmarkSortOrder.
+  enum class Sort : uint8_t { Custom = 0, BookOrder = 1, AToZ = 2, ZToA = 3 };
+  enum class MenuAction : uint8_t { None, Rename, Move, Delete, ChooseSort };
+
+  // Row in the list, which differs from the record index unless sort is Custom.
   int selectedIndex = 0;
-  bool confirmingDelete = false;
+  // Record index for each row; null means rows follow record order.
+  std::unique_ptr<uint16_t[]> rowOrder;
+  size_t rowOrderCount = 0;
+  // Chosen in the menu; run from loop() because it may replace the popup.
+  MenuAction pendingAction = MenuAction::None;
+  bool moving = false;
+  int moveOrigin = 0;
   ButtonNavigator buttonNavigator;
   OptionPopup confirmPopup;
   using UiApp = freeink::ui::FreeInkApp<20, 4>;
@@ -55,6 +67,21 @@ class EpubReaderBookmarkListActivity final : public Activity {
   static void onRowEvent(const freeink::ui::ActionEvent& event, void* user);
   void buildListScreen(UiApp::ScreenType& screen);
   void selectBookmark();
+
+  static Sort currentSort();
+  size_t recordAt(int row) const;
+  void applySort();
+  void showRecord(size_t record);
+  void setSort(Sort sort);
+
+  void showOptionsMenu();
+  void runMenuAction();
+  void showSortMenu();
+  void renameSelectedBookmark();
+  void startMove();
+  void moveSelectedTo(int row);
+  void finishMove(bool keep);
+  void handleMoveInput();
 
   void deleteSelectedBookmark();
   void showBookmarkDeletePopup();

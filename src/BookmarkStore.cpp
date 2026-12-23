@@ -503,6 +503,29 @@ bool BookmarkStore::removeBookmarkAt(size_t index) {
   return true;
 }
 
+bool BookmarkStore::renameBookmark(size_t index, const char* name) {
+  if (!writable || index >= bookmarks.size() || !name || !name[0]) return false;
+  auto& bookmark = bookmarks[index];
+  memset(bookmark.snippet, 0, sizeof(bookmark.snippet));
+  snprintf(bookmark.snippet, sizeof(bookmark.snippet), "%s", name);
+  bookmark.timestamp |= BOOKMARK_FLAG_RENAMED;
+  dirty = true;
+  saveToFile();
+  return !dirty;
+}
+
+bool BookmarkStore::moveBookmark(size_t from, size_t to) {
+  if (!writable || from >= bookmarks.size() || to >= bookmarks.size()) return false;
+  if (from == to) return true;
+  Bookmark* first = bookmarks.begin();
+  if (from < to)
+    std::rotate(first + from, first + from + 1, first + to + 1);
+  else
+    std::rotate(first + to, first + from, first + from + 1);
+  dirty = true;
+  return true;
+}
+
 bool BookmarkStore::hasBookmarkForPage(uint16_t spineIndex, float pageProgress, int pageCount) {
   if (pageCount <= 0) return false;
   return std::any_of(bookmarks.begin(), bookmarks.end(),
@@ -521,6 +544,7 @@ bool BookmarkStore::applySyncedBookmark(const Bookmark& bookmark) {
 
 void BookmarkStore::updateSyncedSnippet(size_t index, const char* snippet) {
   if (!writable || index >= bookmarks.size() || !snippet) return;
+  if (bookmarks[index].timestamp & BOOKMARK_FLAG_RENAMED) return;
   auto& current = bookmarks[index].snippet;
   if (strncmp(current, snippet, sizeof(current) - 1) == 0) return;
   memset(current, 0, sizeof(current));

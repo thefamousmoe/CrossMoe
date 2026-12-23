@@ -517,6 +517,7 @@ void CrossPointSettings::toJson(JsonDocument& doc) const {
   // Library-local choices stay out of the settings catalog and Web Settings.
   doc["librarySortMethod"] = librarySortMethod;
   doc["librarySortDescending"] = librarySortDescending;
+  doc["bookmarkSortOrder"] = bookmarkSortOrder;
   doc["libraryListExpanded"] = libraryListExpanded;
   doc["recentBooksView"] = recentBooksView;
   doc["libraryShowSeries"] = libraryShowSeries;
@@ -779,6 +780,7 @@ bool CrossPointSettings::fromJson(JsonVariantConst doc, bool importingCrossPoint
   };
   readLibraryChoice("librarySortMethod", librarySortMethod, 7);
   readLibraryChoice("librarySortDescending", librarySortDescending, 2);
+  readLibraryChoice("bookmarkSortOrder", bookmarkSortOrder, 4);
   readLibraryChoice("libraryListExpanded", libraryListExpanded, 2);
   // A missing or corrupt legacy choice uses List, even if this object loaded another document earlier.
   recentBooksView = RECENT_BOOKS_LIST;

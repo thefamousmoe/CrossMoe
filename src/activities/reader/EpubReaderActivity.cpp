@@ -894,7 +894,10 @@ uint16_t resolveParagraphJumpPage(const Section& section, const uint16_t paragra
   if (paragraphIndex < UINT16_MAX - 1) {
     const auto nextParagraphPage = section.getPageForParagraphIndex(static_cast<uint16_t>(paragraphIndex + 1));
     if (nextParagraphPage.has_value() && *nextParagraphPage > startPage && clampedFallback >= *nextParagraphPage) {
-      return static_cast<uint16_t>(*nextParagraphPage - 1);
+      // The lookup answers with the last page when no later paragraph exists,
+      // so step back only if that page really belongs to a later one.
+      const auto nextIndex = section.getParagraphIndexForPage(*nextParagraphPage);
+      if (nextIndex && *nextIndex > paragraphIndex) return static_cast<uint16_t>(*nextParagraphPage - 1);
     }
   }
 

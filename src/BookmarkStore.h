@@ -11,6 +11,9 @@
 // This size is part of the on-disk format — do not change without incrementing the file version.
 inline constexpr size_t BOOKMARK_CHAPTER_TITLE_MAX = 48;
 inline constexpr size_t BOOKMARK_SNIPPET_MAX = 64;
+// Bit in Bookmark::timestamp (otherwise always 0): snippet holds a name the
+// reader typed, so sync must not replace it with the server's page text.
+inline constexpr uint32_t BOOKMARK_FLAG_RENAMED = 1UL << 31;
 
 struct Bookmark {
   uint16_t spineIndex;
@@ -127,6 +130,11 @@ class BookmarkStore {
                         uint16_t paragraphIndex = UINT16_MAX, const char* snippet = nullptr);
   void removeBookmarkForPage(uint16_t spineIndex, float pageProgress, int pageCount);
   bool removeBookmarkAt(size_t index);
+  // Stores a typed name in place of the page text and saves.
+  bool renameBookmark(size_t index, const char* name);
+  // Moves one record to another position. In memory only until saveToFile(), so
+  // a move can be carried step by step, or undone, without SD writes.
+  bool moveBookmark(size_t from, size_t to);
   bool hasBookmarkForPage(uint16_t spineIndex, float pageProgress, int pageCount);
   const BookmarkRecords& getBookmarks() const { return bookmarks; }
 
