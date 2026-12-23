@@ -631,7 +631,6 @@ void CrossPointWebServer::begin() {
   server->on("/api/bookmarks/delete", HTTP_POST, [this] {
     if (!webtransfer::rejectMutationDuringWebSocketUpload(*server)) handleBookmarkDelete();
   });
-  server->on("/api/bookmarks/sort", HTTP_GET, [this] { handleBookmarkSortGet(); });
   server->on("/api/bookmarks/sort", HTTP_POST, [this] {
     if (!webtransfer::rejectMutationDuringWebSocketUpload(*server)) handleBookmarkSortSet();
   });
@@ -2364,11 +2363,14 @@ void CrossPointWebServer::handleBookmarkList() const {
 
   server->setContentLength(CONTENT_LENGTH_UNKNOWN);
   server->send(200, "application/json", "");
-  server->sendContent("[");
   WebJsonWriter json(*server);
   const auto& bookmarks = store.getBookmarks();
   // Same order as View Bookmarks on the reader.
-  const auto order = bookmarksort::makeRowOrder(bookmarks, static_cast<bookmarksort::Sort>(SETTINGS.bookmarkSortOrder));
+  const uint8_t sort = store.sortOrder(SETTINGS.bookmarkSortOrder);
+  json.append("{\"sort\":");
+  json.appendUnsigned(sort);
+  json.append(",\"bookmarks\":[");
+  const auto order = bookmarksort::makeRowOrder(bookmarks, static_cast<bookmarksort::Sort>(sort));
   for (size_t row = 0; row < bookmarks.size(); ++row) {
     const size_t i = order ? order[row] : row;
     const Bookmark& bookmark = bookmarks[i];
@@ -2389,7 +2391,7 @@ void CrossPointWebServer::handleBookmarkList() const {
     json.flush();
     yield();
   }
-  json.append("]");
+  json.append("]}");
   json.flush();
   server->sendContent("");
 }
@@ -2423,7 +2425,7 @@ void CrossPointWebServer::handleBookmarkMove() {
 
   // Rows only match record order while the saved sort is Custom.
   const size_t to = doc["to"] | SIZE_MAX;
-  if (SETTINGS.bookmarkSortOrder != static_cast<uint8_t>(bookmarksort::Sort::Custom) ||
+  if (store.sortOrder(SETTINGS.bookmarkSortOrder) != static_cast<uint8_t>(bookmarksort::Sort::Custom) ||
       to >= store.getBookmarks().size()) {
     server->send(409, "text/plain", "The bookmarks changed. Reload the page.");
     return;
@@ -2450,12 +2452,6 @@ void CrossPointWebServer::handleBookmarkDelete() {
   server->send(200, "text/plain", "OK");
 }
 
-void CrossPointWebServer::handleBookmarkSortGet() const {
-  char json[16];
-  snprintf(json, sizeof(json), "{\"sort\":%u}", static_cast<unsigned>(SETTINGS.bookmarkSortOrder));
-  server->send(200, "application/json", json);
-}
-
 void CrossPointWebServer::handleBookmarkSortSet() {
   JsonDocument doc;
   if (!server->hasArg("plain") || deserializeJson(doc, server->arg("plain"))) {
@@ -2467,10 +2463,9 @@ void CrossPointWebServer::handleBookmarkSortSet() {
     server->send(400, "text/plain", "Unknown sort");
     return;
   }
-  const uint8_t previous = SETTINGS.bookmarkSortOrder;
-  SETTINGS.bookmarkSortOrder = static_cast<uint8_t>(sort);
-  if (!SETTINGS.saveToFile()) {
-    SETTINGS.bookmarkSortOrder = previous;
+  BookmarkStore store;
+  if (!loadStoredBookmarks(store, doc["path"] | std::string(""), doc["type"] | std::string("")) ||
+      !store.setSortOrder(static_cast<uint8_t>(sort))) {
     LOG_ERR("WEB", "Cannot save bookmark sort");
     server->send(500, "text/plain", "Could not save the sort");
     return;
@@ -2487,7 +2482,8 @@ void CrossPointWebServer::handleBookmarkEntry() const {
     server->send(404, "text/plain", "Not found");
     return;
   }
-  ZipFile zip(path.c_str());
+  const std::string bookPath = path.c_str();  // must outlive zip, which only refers to it
+  ZipFile zip(bookPath);
   size_t size = 0;
   if (!zip.getInflatedFileSize(name.c_str(), &size) || size == 0) {
     server->send(404, "text/plain", "Not found");

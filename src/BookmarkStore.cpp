@@ -462,6 +462,8 @@ BookmarkStore::AddResult BookmarkStore::addBookmark(uint16_t spineIndex, float p
       return AddResult::Unavailable;
     }
   }
+  // Read before replacing this page's record, which may be the only one.
+  const uint32_t bookSort = sortBits();
   for (size_t i = 0; i < bookmarks.size();) {
     if (matchesPage(bookmarks[i]))
       bookmarks.erase(bookmarks.begin() + i);
@@ -472,7 +474,7 @@ BookmarkStore::AddResult BookmarkStore::addBookmark(uint16_t spineIndex, float p
   Bookmark bm{};
   bm.spineIndex = spineIndex;
   bm.progress = progress;
-  bm.timestamp = 0;  // ESP32-C3 has no battery-backed RTC; reserved for future use
+  bm.timestamp = bookSort;  // No clock on the ESP32-C3, so this field only carries flags
   snprintf(bm.chapterTitle, sizeof(bm.chapterTitle), "%s", chapterTitle ? chapterTitle : "");
   bm.paragraphIndex = paragraphIndex;
   snprintf(bm.snippet, sizeof(bm.snippet), "%s", snippet ? snippet : "");
@@ -532,12 +534,38 @@ bool BookmarkStore::hasBookmarkForPage(uint16_t spineIndex, float pageProgress, 
                      [&](const Bookmark& b) { return onPage(b, spineIndex, pageProgress, pageCount); });
 }
 
+uint32_t BookmarkStore::sortBits() const {
+  for (const Bookmark& bookmark : bookmarks) {
+    if (bookmark.timestamp & BOOKMARK_SORT_MASK) return bookmark.timestamp & BOOKMARK_SORT_MASK;
+  }
+  return 0;
+}
+
+uint8_t BookmarkStore::sortOrder(const uint8_t fallback) const {
+  const uint32_t bits = sortBits() >> BOOKMARK_SORT_SHIFT;
+  return bits >= 1 && bits <= 4 ? static_cast<uint8_t>(bits - 1) : fallback;
+}
+
+bool BookmarkStore::setSortOrder(const uint8_t sort) {
+  if (!writable || bookmarks.empty() || sort > 3) return false;
+  const uint32_t bits = static_cast<uint32_t>(sort + 1) << BOOKMARK_SORT_SHIFT;
+  for (Bookmark& bookmark : bookmarks) {
+    if ((bookmark.timestamp & BOOKMARK_SORT_MASK) == bits) continue;
+    bookmark.timestamp = (bookmark.timestamp & ~BOOKMARK_SORT_MASK) | bits;
+    dirty = true;
+  }
+  saveToFile();
+  return !dirty;
+}
+
 bool BookmarkStore::applySyncedBookmark(const Bookmark& bookmark) {
   if (!writable || bookmarks.size() >= MAX_BOOKMARKS) return false;
   if (bookmarks.size() == bookmarks.capacity() &&
       !bookmarks.reserve(std::min<size_t>(MAX_BOOKMARKS, std::max<size_t>(8, bookmarks.capacity() * 2))))
     return false;
-  if (!bookmarks.push_back(bookmark)) return false;
+  Bookmark synced = bookmark;
+  synced.timestamp = (synced.timestamp & ~BOOKMARK_SORT_MASK) | sortBits();
+  if (!bookmarks.push_back(synced)) return false;
   dirty = true;
   return true;
 }

@@ -14,6 +14,11 @@ inline constexpr size_t BOOKMARK_SNIPPET_MAX = 64;
 // Bit in Bookmark::timestamp (otherwise always 0): snippet holds a name the
 // reader typed, so sync must not replace it with the server's page text.
 inline constexpr uint32_t BOOKMARK_FLAG_RENAMED = 1UL << 31;
+// Three more spare bits of timestamp: the book's sort order plus one, 0 if none
+// was chosen. Kept in every record, so it follows the file through book moves and
+// renames, and older firmware carries it along untouched.
+inline constexpr uint32_t BOOKMARK_SORT_SHIFT = 24;
+inline constexpr uint32_t BOOKMARK_SORT_MASK = 7UL << BOOKMARK_SORT_SHIFT;
 
 struct Bookmark {
   uint16_t spineIndex;
@@ -135,6 +140,10 @@ class BookmarkStore {
   // Moves one record to another position. In memory only until saveToFile(), so
   // a move can be carried step by step, or undone, without SD writes.
   bool moveBookmark(size_t from, size_t to);
+  // The sort chosen for the loaded book, or fallback if it has none.
+  uint8_t sortOrder(uint8_t fallback) const;
+  // Remembers a sort for this book and saves. False with no bookmarks to hold it.
+  bool setSortOrder(uint8_t sort);
   bool hasBookmarkForPage(uint16_t spineIndex, float pageProgress, int pageCount);
   const BookmarkRecords& getBookmarks() const { return bookmarks; }
 
@@ -197,6 +206,7 @@ class BookmarkStore {
   // Never allow an incomplete/failed load to overwrite the source file.
   bool writable = false;
 
+  uint32_t sortBits() const;
   bool readFromFile();
   bool readFromFile(const std::string& path, BookmarkRecords& out, bool& needsRewrite) const;
   bool writeToFile() const;

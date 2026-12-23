@@ -4,7 +4,8 @@ h2 {
   font-size: 1.15em;
   font-weight: 600;
 }
-.sort { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
+.sort { display: flex; align-items: center; gap: 8px; margin: 8px 0 0 12px; }
+.sort[hidden] { display: none; }
 .sort select { padding: 6px; font: inherit; }
 .book { border-bottom: 1px solid var(--border-color); padding: 12px 0; }
 .book:last-child { border-bottom: none; }
@@ -13,7 +14,13 @@ h2 {
 .row input { flex: 1 1 180px; min-width: 0; padding: 8px; font: inherit; }
 .actions { display: flex; flex-wrap: wrap; gap: 6px; }
 .bookmark { padding: 8px 0 8px 12px; }
-.moving { border: 1px dashed var(--border-color); border-radius: var(--radius-sm); padding-right: 8px; }
+.moving {
+  background: var(--accent-soft);
+  border: 2px solid var(--accent-color);
+  border-radius: var(--radius-md);
+  padding-right: 10px;
+  padding-left: 10px;
+}
 .preview { margin-top: 8px; padding: 10px; border: 1px solid var(--border-color); border-radius: var(--radius-sm); }
 .preview img { display: block; max-width: 100%; max-height: 70vh; margin: 8px auto 0; }
 .preview p { margin: 6px 0 0; white-space: pre-line; overflow-wrap: anywhere; }

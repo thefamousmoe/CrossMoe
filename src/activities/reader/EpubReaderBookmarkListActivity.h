@@ -68,7 +68,8 @@ class EpubReaderBookmarkListActivity final : public Activity {
   void buildListScreen(UiApp::ScreenType& screen);
   void selectBookmark();
 
-  static Sort currentSort();
+  // This book's sort; books without one follow the old all-books setting.
+  Sort currentSort() const;
   size_t recordAt(int row) const;
   void applySort();
   void showRecord(size_t record);

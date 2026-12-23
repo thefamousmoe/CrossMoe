@@ -336,41 +336,6 @@ struct SleepImageSelection {
   ImageFolderIndex::Selection rotation;
 };
 
-// FAT timestamps can stay unchanged on no-RTC devices, including same-sized
-// replacements. Read sequentially into a bounded stack chunk so cache identity
-// reflects the actual content without retaining another image in RAM.
-bool sleepImageFingerprint(FsFile& file, uint64_t& hash) {
-  if (!file.seek(0)) {
-    LOG_ERR("SLP", "Failed to rewind sleep image for fingerprint");
-    return false;
-  }
-  hash = 14695981039346656037ULL;
-  uint8_t chunk[256];
-  size_t remaining = file.size();
-  size_t sinceYield = 0;
-  while (remaining > 0) {
-    const size_t count = std::min(remaining, sizeof(chunk));
-    if (file.read(chunk, count) != static_cast<int>(count)) {
-      LOG_ERR("SLP", "Failed to read sleep image for fingerprint");
-      return false;
-    }
-    for (size_t i = 0; i < count; ++i) {
-      hash ^= chunk[i];
-      hash *= 1099511628211ULL;
-    }
-    remaining -= count;
-    sinceYield += count;
-    if (sinceYield >= 65536) {
-      vTaskDelay(1);
-      sinceYield = 0;
-    }
-  }
-  // The converter parses from the start; do not leave callers at EOF.
-  if (file.seek(0)) return true;
-  LOG_ERR("SLP", "Failed to rewind fingerprinted sleep image");
-  return false;
-}
-
 bool isBmpSleepImagePath(const std::string& path) { return FsHelpers::hasBmpExtension(path); }
 
 bool isPngSleepImagePath(const std::string& path) { return FsHelpers::hasPngExtension(path); }
@@ -733,15 +698,12 @@ bool SleepActivity::renderCustomSleepBmp(const std::string& path) const {
       imageToneProfile(renderer.supportsAbsoluteGrayscale() &&
                        SETTINGS.sleepScreenCoverFilter == CrossPointSettings::SLEEP_SCREEN_COVER_FILTER::NO_FILTER);
   const bool crop = SETTINGS.sleepScreenCoverMode == CrossPointSettings::SLEEP_SCREEN_COVER_MODE::CROP;
-  uint64_t fingerprint = 0;
-  if (!sleepImageFingerprint(file, fingerprint)) {
-    file.close();
-    return false;
-  }
-  // Rebuild when the image, screen bounds, sizing mode or tone mapping changes.
-  const std::string key = path + '|' + std::to_string(fingerprint) + '|' + std::to_string(renderer.getScreenWidth()) +
-                          'x' + std::to_string(renderer.getScreenHeight()) + (crop ? "|c" : "|f") +
-                          coverToneSuffix(toneProfile) + "|v2";
+  // Rebuild when the image, screen bounds, sizing mode or tone mapping changes. The image is identified
+  // by path, size and modified date: reading all of it on every sleep kept "Sleeping" up too long.
+  const std::string key = path + '|' + std::to_string(file.size()) + '|' + std::to_string(file.modificationTime()) +
+                          '|' + std::to_string(renderer.getScreenWidth()) + 'x' +
+                          std::to_string(renderer.getScreenHeight()) + (crop ? "|c" : "|f") +
+                          coverToneSuffix(toneProfile) + "|v3";
   const std::string cachePath = "/.crosspoint/sleep_" + std::to_string(std::hash<std::string>{}(key)) + ".bmp";
   if (!Storage.exists(cachePath.c_str())) {
     const std::string tmpPath = cachePath + ".tmp";
@@ -761,7 +723,11 @@ bool SleepActivity::renderCustomSleepBmp(const std::string& path) const {
   file.close();
   if (Storage.openFileForRead("SLP", cachePath, file)) {
     Bitmap bitmap(file);
-    const bool success = bitmap.parseHeaders() == BmpReaderError::Ok && renderBitmapSleepScreen(bitmap);
+    bool success = bitmap.parseHeaders() == BmpReaderError::Ok;
+    if (success) {
+      clearPreviousScreen();
+      success = renderBitmapSleepScreen(bitmap);
+    }
     file.close();
     if (success) return true;
     LOG_ERR("SLP", "Failed to render cached sleep BMP: %s", cachePath.c_str());
@@ -776,9 +742,20 @@ bool SleepActivity::renderCustomSleepBmp(const std::string& path) const {
     file.close();
     return false;
   }
+  clearPreviousScreen();
   const bool success = renderBitmapSleepScreen(bitmap);
   file.close();
   return success;
+}
+
+// The custom picture's refresh does not take account of what is on the panel, so Home's covers stayed
+// faintly visible behind it. Drive the whole panel to white first. X3 (UC8253) only.
+void SleepActivity::clearPreviousScreen() const {
+#ifndef SIMULATOR
+  if (!display.scrubNextHalfRefresh()) return;
+  renderer.clearScreen();
+  renderer.displayBuffer(HalDisplay::HALF_REFRESH);
+#endif
 }
 
 void SleepActivity::renderCustomSleepScreen() const {

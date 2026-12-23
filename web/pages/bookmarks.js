@@ -5,7 +5,6 @@ const NO_PARAGRAPH = 65535;
 
 const openBooks = new Set();
 let moving = null;
-let savedSort = CUSTOM_SORT;
 let queue = Promise.resolve();
 
 function element(tag, className, text) {
@@ -73,7 +72,10 @@ function busyMoving() {
 // Redraws a book in the reader's order. Rows are reused, so a half typed name
 // and an open preview survive.
 async function sync(state) {
-  const bookmarks = await getJson('/api/bookmarks/list?' + bookQuery(state.book));
+  const list = await getJson('/api/bookmarks/list?' + bookQuery(state.book));
+  const bookmarks = list.bookmarks;
+  state.sort = String(list.sort);
+  state.select.value = state.sort;
   const rows = new Map();
   bookmarks.forEach((data, position) => {
     let row = state.rows.get(data.index);
@@ -89,10 +91,6 @@ async function sync(state) {
   });
   while (state.list.children.length > bookmarks.length) state.list.lastChild.remove();
   state.rows = rows;
-}
-
-async function syncAll() {
-  for (const state of openBooks) await sync(state);
 }
 
 async function refresh(state) {
@@ -211,28 +209,30 @@ async function deleteRow(state, row) {
 
 // ---- Sort and Move ----
 
-async function saveSort(value) {
-  await post('/api/bookmarks/sort', {sort: Number(value)});
-  savedSort = value;
-  document.getElementById('sort').value = value;
-  await syncAll();
+async function saveSort(state, value) {
+  await post('/api/bookmarks/sort', {path: state.book.path, type: state.book.type, sort: Number(value)});
+  await sync(state);
 }
 
-function changeSort() {
-  const select = document.getElementById('sort');
-  const value = select.value;
+function changeSort(state) {
+  const value = state.select.value;
   if (busyMoving()) {
-    select.value = savedSort;
+    state.select.value = state.sort;
     return;
   }
   serial(async () => {
     try {
-      await saveSort(value);
+      await saveSort(state, value);
     } catch (error) {
-      select.value = savedSort;
+      state.select.value = state.sort;
       showWebToast('Could not sort: ' + error.message, true);
     }
   });
+}
+
+// The row being moved stays in sight.
+function follow(node) {
+  node.scrollIntoView({block: 'nearest'});
 }
 
 function startMove(state, row) {
@@ -241,8 +241,8 @@ function startMove(state, row) {
     if (moving) return;
     try {
       // Only the custom order can be rearranged, as on the reader.
-      if (savedSort !== CUSTOM_SORT) await saveSort(CUSTOM_SORT);
-      else await sync(state);
+      await sync(state);
+      if (state.sort !== CUSTOM_SORT) await saveSort(state, CUSTOM_SORT);
     } catch (error) {
       showWebToast('Could not start moving: ' + error.message, true);
       return;
@@ -255,13 +255,16 @@ function startMove(state, row) {
     actions.append(
       button('Up', () => {
         if (row.node.previousSibling) state.list.insertBefore(row.node, row.node.previousSibling);
+        follow(row.node);
       }),
       button('Down', () => {
         if (row.node.nextSibling) state.list.insertBefore(row.node.nextSibling, row.node);
+        follow(row.node);
       }),
       button('Done', finishMove),
       button('Cancel', cancelMove));
     row.main.replaceChildren(rowInfo(row), actions);
+    follow(row.node);
   });
 }
 
@@ -274,8 +277,10 @@ function endMove() {
 
 function cancelMove() {
   if (!moving) return;
-  moving.state.list.insertBefore(moving.row.node, moving.next);
+  const node = moving.row.node;
+  moving.state.list.insertBefore(node, moving.next);
   endMove();
+  follow(node);
 }
 
 function finishMove() {
@@ -569,17 +574,30 @@ function addBook(container, book) {
   const count = element('span', 'family-meta', countText(book.count));
   info.appendChild(count);
   const list = element('div');
-  const state = {book: book, block: block, list: list, count: count, rows: new Map(), pack: null};
+  const select = element('select');
+  for (const [value, text] of [['1', 'Book order'], ['0', 'Custom'], ['2', 'A to Z'], ['3', 'Z to A']]) {
+    const option = element('option', '', text);
+    option.value = value;
+    select.appendChild(option);
+  }
+  const sortLabel = element('label', 'sort', 'Sort');
+  sortLabel.appendChild(select);
+  const state = {book: book, block: block, list: list, count: count, select: select, sort: CUSTOM_SORT,
+    rows: new Map(), pack: null};
+  select.addEventListener('change', () => changeSort(state));
   list.hidden = true;
+  sortLabel.hidden = true;
   const show = button('Show', () => {
     // Hiding keeps the rows, so nothing typed is lost.
     if (!list.hidden) {
       if (moving && moving.state === state) cancelMove();
       list.hidden = true;
+      sortLabel.hidden = true;
       show.textContent = 'Show';
       return;
     }
     list.hidden = false;
+    sortLabel.hidden = false;
     show.textContent = 'Hide';
     serial(async () => {
       if (!list.childElementCount) showEmpty(list, 'Loading...');
@@ -595,18 +613,13 @@ function addBook(container, book) {
     });
   });
   head.append(info, show);
-  block.append(head, list);
+  block.append(head, sortLabel, list);
   container.appendChild(block);
 }
 
 async function loadBooks() {
   const container = document.getElementById('books');
-  const select = document.getElementById('sort');
   try {
-    savedSort = String((await getJson('/api/bookmarks/sort')).sort);
-    select.value = savedSort;
-    select.disabled = false;
-    select.addEventListener('change', changeSort);
     const books = await getJson('/api/bookmarks');
     const seen = new Set();
     container.replaceChildren();

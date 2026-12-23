@@ -61,8 +61,8 @@ void EpubReaderBookmarkListActivity::onExit() {
   Activity::onExit();
 }
 
-EpubReaderBookmarkListActivity::Sort EpubReaderBookmarkListActivity::currentSort() {
-  return static_cast<Sort>(SETTINGS.bookmarkSortOrder);
+EpubReaderBookmarkListActivity::Sort EpubReaderBookmarkListActivity::currentSort() const {
+  return static_cast<Sort>(BOOKMARKS.sortOrder(SETTINGS.bookmarkSortOrder));
 }
 
 size_t EpubReaderBookmarkListActivity::recordAt(const int row) const {
@@ -92,9 +92,8 @@ void EpubReaderBookmarkListActivity::showRecord(const size_t record) {
 void EpubReaderBookmarkListActivity::setSort(const Sort sort) {
   if (bookmarks.empty()) return;
   const size_t record = recordAt(selectedIndex);
-  if (sort != currentSort()) {
-    SETTINGS.bookmarkSortOrder = static_cast<uint8_t>(sort);
-    if (!SETTINGS.saveToFile()) LOG_ERR("BKL", "Cannot save bookmark sort");
+  if (sort != currentSort() && !BOOKMARKS.setSortOrder(static_cast<uint8_t>(sort))) {
+    LOG_ERR("BKL", "Cannot save bookmark sort");
   }
   showRecord(record);
 }
@@ -104,7 +103,7 @@ void EpubReaderBookmarkListActivity::showOptionsMenu() {
   if (bookmarks.empty() || selectedIndex < 0 || selectedIndex >= static_cast<int>(bookmarks.size())) return;
   const StrId sortNames[] = {StrId::STR_CUSTOM, StrId::STR_BOOK_ORDER, StrId::STR_SORT_A_TO_Z, StrId::STR_SORT_Z_TO_A};
   char sortLabel[64];
-  snprintf(sortLabel, sizeof(sortLabel), "%s: %s", tr(STR_SORT), I18N.get(sortNames[SETTINGS.bookmarkSortOrder]));
+  snprintf(sortLabel, sizeof(sortLabel), "%s: %s", tr(STR_SORT), I18N.get(sortNames[static_cast<int>(currentSort())]));
   const char* options[] = {tr(STR_RENAME), tr(STR_MOVE), tr(STR_DELETE), sortLabel};
   confirmPopup.show(tr(STR_OPTIONS), options, 4, 0, [this](const int optionIndex) {
     constexpr MenuAction actions[] = {MenuAction::Rename, MenuAction::Move, MenuAction::Delete, MenuAction::ChooseSort};

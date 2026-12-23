@@ -129,6 +129,9 @@ class ZipFile {
  public:
   explicit ZipFile(const std::string& filePath, ZipDirectoryCache* cache = nullptr)
       : filePath(filePath), directoryCache(cache) {}
+  // The path is kept by reference. A temporary (a const char*, say) would be gone
+  // before the file is opened, so it does not compile.
+  explicit ZipFile(std::string&& filePath, ZipDirectoryCache* cache = nullptr) = delete;
   ~ZipFile() = default;
   // Zip file can be opened and closed by hand in order to allow for quick calculation of inflated file size
   // It is NOT recommended to pre-open it for any kind of inflation due to memory constraints

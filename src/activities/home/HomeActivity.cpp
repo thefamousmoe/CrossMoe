@@ -1368,7 +1368,9 @@ void HomeActivity::preRenderCarouselFrames() {
 
   // Cache miss: free old cache and re-render
   if (!renderer.getFrameBuffer()) return;
-  freeCoverBuffer();  // reclaim 48KB before allocating frames
+  // Reclaim the cover copy before allocating frames. Clear coverRendered too: if
+  // the allocation fails, the next render must redraw the covers.
+  invalidateCoverCache();
   gCarouselCache.invalidate();
 
   if (!allocateCarouselFrameSlots(1)) return;
