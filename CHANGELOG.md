@@ -1,6 +1,6 @@
 ## [CrossMoe 1.3.0] - 2026-12-23
 
-Release candidate 3.
+Release candidate 4.
 
 ### Added
 
@@ -10,7 +10,7 @@ Release candidate 3.
 
 ### Changed
 
-- The boot screen shows the CrossMoe logo and name. A custom boot screen, if you use one, still replaces it, and the sleep screen is unchanged.
+- The boot screen and the built-in sleep screen show the CrossMoe logo and name. Custom boot and sleep images, if you use them, still replace these.
 - Holding Select on a bookmark opens the options above. It used to go straight to deleting it.
 - CrossMoe is now based on CrossInk 2.1.0. Sync on Sleep is CrossInk's final version of it.
 - Each book is indexed again the first time you open it.
