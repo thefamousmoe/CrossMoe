@@ -312,16 +312,33 @@ function finishMove() {
 
 // ---- Page preview ----
 // The reader only hands over single files from inside the EPUB. The page is
-// picked out here, and anything doubtful shows "Preview not available".
+// picked out here, and anything doubtful shows "Preview not available" and why.
+
+// A reason fit to show the reader of the page.
+class NoPreview extends Error {}
 
 function entryUrl(state, name) {
   return '/api/bookmarks/entry?path=' + encodeURIComponent(state.book.path) + '&name=' + encodeURIComponent(name);
 }
 
-async function readEntry(state, name) {
-  const response = await fetch(entryUrl(state, name));
-  if (!response.ok) throw new Error('missing ' + name);
-  return response.text();
+// One file from inside the book, as text or bytes. With optional set, a file
+// the book does not have gives null.
+async function readEntry(state, name, kind, optional) {
+  try {
+    const response = await fetch(entryUrl(state, name));
+    if (optional && response.status === 404) return null;
+    // Every book has this file, so without it the book itself is the trouble.
+    if (response.status === 404 && name === 'META-INF/container.xml') {
+      throw new NoPreview('the book is no longer on the card, or could not be opened');
+    }
+    if (!response.ok) {
+      throw new NoPreview('the reader could not open ' + name + ' in the book (error ' + response.status + ')');
+    }
+    return await response[kind || 'text']();
+  } catch (error) {
+    if (error instanceof NoPreview) throw error;
+    throw new NoPreview('the reader stopped while sending ' + name);
+  }
 }
 
 function parseXml(source, type) {
@@ -349,9 +366,13 @@ function resolvePath(base, href) {
 }
 
 async function loadPackage(state) {
+  const unreadable = () => new NoPreview("the book's list of chapters could not be read");
   const container = parseXml(await readEntry(state, 'META-INF/container.xml'), 'application/xml');
-  const opfPath = xmlElements(container, 'rootfile')[0].getAttribute('full-path');
+  const rootfile = container && xmlElements(container, 'rootfile')[0];
+  if (!rootfile) throw unreadable();
+  const opfPath = rootfile.getAttribute('full-path');
   const opf = parseXml(await readEntry(state, opfPath), 'application/xml');
+  if (!opf) throw unreadable();
   const hrefs = new Map();
   for (const item of xmlElements(opf, 'item')) {
     hrefs.set(item.getAttribute('id'), resolvePath(opfPath, item.getAttribute('href') || ''));
@@ -359,14 +380,13 @@ async function loadPackage(state) {
   // Numbered as the reader numbers them: references with no file are skipped.
   const spine = xmlElements(opf, 'itemref').map(ref => hrefs.get(ref.getAttribute('idref'))).filter(Boolean);
   const locked = new Set();
-  const response = await fetch(entryUrl(state, 'META-INF/encryption.xml'));
-  if (response.ok) {
-    const encryption = parseXml(await response.text(), 'application/xml');
+  const source = await readEntry(state, 'META-INF/encryption.xml', 'text', true);
+  if (source !== null) {
+    const encryption = parseXml(source, 'application/xml');
+    if (!encryption) throw new NoPreview('the book may be copy protected (DRM)');
     for (const ref of xmlElements(encryption, 'CipherReference')) {
       locked.add(resolvePath('', ref.getAttribute('URI') || ''));
     }
-  } else if (response.status !== 404) {
-    throw new Error('cannot check encryption');
   }
   return {spine: spine, locked: locked};
 }
@@ -381,7 +401,8 @@ function readChapter(source, path) {
   };
   const walk = node => {
     if (node.nodeType === 3) {
-      chapter.text += node.nodeValue.replace(/\s+/g, ' ');
+      // The reader saves accented letters composed, so compare them that way.
+      chapter.text += node.nodeValue.normalize('NFC').replace(/\s+/g, ' ');
       return;
     }
     if (node.nodeType !== 1) return;
@@ -417,20 +438,38 @@ function squash(text) {
   return {chars: chars, places: places};
 }
 
-// Where the page's first words are in the chapter, or -1 if that is not certain.
+// The page's saved words without what the reader adds to a page and the book
+// does not have: table cell labels, the text shown for a missing picture, and
+// list numbers and bullets. The saved words may stop part way through a label.
+function bookWords(snippet) {
+  return snippet
+    .replace(/Tab Row \d+, Cell \d+:/g, ' ')
+    .replace(/Tab(?: Row(?: \d+,?(?: Cell(?: \d+:?)?)?)?)?$/, ' ')
+    .replace(/\[Image:[^\]]*(?:\]|$)/g, ' ')
+    .replace(/(^|\s)(?:\d+\.|\u2022)(?=\s|$)/g, ' ');
+}
+
+// Where the page's first words are in the chapter. Throws if that is not certain.
 function findSnippet(text, snippet, progress) {
   const all = squash(text);
-  const wanted = squash(snippet).chars;
-  if (!wanted) return -1;
+  // As saved first: a number or label may really be in the book.
+  let wanted = squash(snippet.normalize('NFC')).chars;
+  if (all.chars.indexOf(wanted) < 0) wanted = squash(bookWords(snippet.normalize('NFC'))).chars;
+  const missing = "the page's first words were not found in the chapter";
+  if (!wanted) throw new NoPreview(missing);
   const found = [];
   for (let at = all.chars.indexOf(wanted); at >= 0; at = all.chars.indexOf(wanted, at + 1)) {
     const place = all.places[at];
     found.push({place: place, miss: Math.abs(place / text.length - progress)});
   }
-  if (!found.length) return -1;
+  if (!found.length) throw new NoPreview(missing);
   found.sort((a, b) => a.miss - b.miss);
-  if (found.length === 1) return wanted.length >= 20 || found[0].miss <= 0.25 ? found[0].place : -1;
-  return found[0].miss <= 0.1 && found[1].miss >= found[0].miss + 0.15 ? found[0].place : -1;
+  if (found.length === 1) {
+    if (wanted.length >= 20 || found[0].miss <= 0.25) return found[0].place;
+    throw new NoPreview("too few of the page's words are saved to be sure of the spot");
+  }
+  if (found[0].miss <= 0.1 && found[1].miss >= found[0].miss + 0.15) return found[0].place;
+  throw new NoPreview("the page's first words come up more than once in the chapter");
 }
 
 function excerpt(text, start, length) {
@@ -454,12 +493,16 @@ function paragraphPassage(chapter, data, progress) {
 async function loadImage(state, name) {
   const types = {jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', gif: 'image/gif'};
   const type = types[name.split('.').pop().toLowerCase()];
-  if (!type) throw new Error('unsupported picture');
-  const response = await fetch(entryUrl(state, name));
-  if (!response.ok) throw new Error('missing picture');
+  if (!type) throw new NoPreview('the picture is a kind this page cannot show');
+  const bytes = await readEntry(state, name, 'arrayBuffer');
   const image = new Image();
-  image.src = URL.createObjectURL(new Blob([await response.arrayBuffer()], {type: type}));
-  await image.decode();
+  image.src = URL.createObjectURL(new Blob([bytes], {type: type}));
+  try {
+    await image.decode();
+  } catch (error) {
+    URL.revokeObjectURL(image.src);
+    throw new NoPreview('the picture could not be opened');
+  }
   return image;
 }
 
@@ -469,26 +512,29 @@ async function pagePicture(state, pack, chapter, progress) {
   const count = chapter.images.length;
   const place = progress * count;
   const index = count === 1 ? 0 : Math.round(place);
-  if (!count || index >= count || (count > 1 && Math.abs(place - index) > 0.01)) return null;
+  const unsure = () => new NoPreview("it can't tell which picture is on this page");
+  if (!count || index >= count || (count > 1 && Math.abs(place - index) > 0.01)) throw unsure();
   let wanted = null;
   for (let i = 0; i < count; i++) {
-    if (count === 1 && pack.locked.has(chapter.images[i])) return null;
+    if (count === 1 && pack.locked.has(chapter.images[i])) throw new NoPreview('the picture is copy protected (DRM)');
     const image = await loadImage(state, chapter.images[i]);
     const tall = image.naturalHeight * Math.min(1, 528 / image.naturalWidth) > 400;
     if (i === index && !pack.locked.has(chapter.images[i])) wanted = image;
     else URL.revokeObjectURL(image.src);
     if (count > 1 && !tall) {
       if (wanted) URL.revokeObjectURL(wanted.src);
-      return null;
+      throw unsure();
     }
   }
+  if (!wanted) throw new NoPreview('the picture is copy protected (DRM)');
   return wanted;
 }
 
 async function findPage(state, data) {
   state.pack = state.pack || await loadPackage(state);
   const path = state.pack.spine[data.spine];
-  if (!path || state.pack.locked.has(path)) return null;
+  if (!path) throw new NoPreview('the chapter is no longer in the book');
+  if (state.pack.locked.has(path)) throw new NoPreview('the book is copy protected (DRM)');
   const chapter = readChapter(await readEntry(state, path), path);
   const progress = data.position / 1000000;
   const letters = squash(chapter.text).chars.length;
@@ -497,24 +543,25 @@ async function findPage(state, data) {
   if (data.renamed) {
     if (!chapter.images.length) {
       const passage = paragraphPassage(chapter, data, progress);
-      return passage && {caption: 'The bookmarked page starts somewhere in this passage:', text: passage};
+      if (!passage) {
+        throw new NoPreview("this bookmark was renamed, and its spot can't be worked out from the book's paragraphs");
+      }
+      return {caption: 'The bookmarked page starts somewhere in this passage:', text: passage};
     }
     // Under a chapter title, the first page may hold the title alone, and a
     // renamed bookmark no longer says which. Later pages are pictures.
     const sure = letters === 0 || (pictureChapter && progress > 0);
-    const picture = sure ? await pagePicture(state, state.pack, chapter, progress) : null;
-    return picture && {caption: 'The bookmarked page:', picture: picture};
+    if (!sure) throw new NoPreview("this bookmark was renamed, and it can't tell which page of the chapter it was");
+    return {caption: 'The bookmarked page:', picture: await pagePicture(state, state.pack, chapter, progress)};
   }
 
-  if (!data.text) {
-    // A page with no words is a picture page.
-    if (chapter.images.length !== 1 && !pictureChapter) return null;
-    const picture = await pagePicture(state, state.pack, chapter, progress);
-    return picture && {caption: 'The bookmarked page:', picture: picture};
+  if (!data.text || !bookWords(data.text).trim()) {
+    // A page with no words of its own is a picture page.
+    if (chapter.images.length !== 1 && !pictureChapter) throw new NoPreview('no words were saved for this page');
+    return {caption: 'The bookmarked page:', picture: await pagePicture(state, state.pack, chapter, progress)};
   }
 
   const start = findSnippet(chapter.text, data.text, progress);
-  if (start < 0) return null;
   const picture = pictureChapter ? await pagePicture(state, state.pack, chapter, progress) : null;
   return {
     caption: 'From the first words of the bookmarked page:',
@@ -538,10 +585,12 @@ async function togglePreview(state, row) {
   row.preview = box;
   row.node.appendChild(box);
   let page = null;
+  let reason = 'something went wrong on this web page';
   try {
     page = await findPage(state, row.data);
   } catch (error) {
     console.warn('Preview:', error);
+    if (error instanceof NoPreview) reason = error.message;
   }
   if (row.preview !== box) {
     // Closed while loading.
@@ -549,7 +598,7 @@ async function togglePreview(state, row) {
     return;
   }
   if (!page) {
-    box.replaceChildren(element('span', 'family-meta', 'Preview not available'));
+    box.replaceChildren(element('span', 'family-meta', 'Preview not available: ' + reason + '.'));
     return;
   }
   box.replaceChildren(element('span', 'family-meta', page.caption));

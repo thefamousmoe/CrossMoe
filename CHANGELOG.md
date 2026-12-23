@@ -1,6 +1,6 @@
 ## [CrossMoe 1.3.0] - 2026-12-23
 
-Release candidate 1 (build 6).
+Release candidate 1 (build 7).
 
 ### Added
 
@@ -8,7 +8,7 @@ Release candidate 1 (build 6).
 - View Bookmarks options: hold Select on a bookmark to Rename, Move, Delete or Sort. Sort by Book order, Custom (the order you arrange), A–Z or Z–A; each book remembers its own sort. Names and order stay on the device and are not synced.
 - Rename bookmarks from the web portal: the new Bookmarks page at `crosspoint.local/bookmarks` lists your books with bookmarks. Each name has its own Save button, and saving one leaves the others you are typing alone.
 - The web Bookmarks page can also Move, Sort and Delete, the same way as on the reader. It lists bookmarks in the same order as View Bookmarks, and each book's sort and Custom order are shared: change them in either place and the other follows. While you move a bookmark, its row is highlighted and stays in view.
-- A Preview button on the web Bookmarks page shows the bookmarked page without downloading the book: its text from the first words of the page, or its picture. A renamed text bookmark shows the passage the page starts in. It says "Preview not available" when the book is no longer on the card or the page can't be picked out for certain.
+- A Preview button on the web Bookmarks page shows the bookmarked page without downloading the book: its text from the first words of the page, or its picture. A renamed text bookmark shows the passage the page starts in. When it can't pick out the page for certain, it says "Preview not available" and why.
 
 ### Changed
 
@@ -28,6 +28,7 @@ Release candidate 1 (build 6).
 - A bookmark on the last page of a chapter no longer opens one page early, which could happen on pages that hold only a picture, such as maps. Bookmarks you already saved work as they are.
 - The boot logo or a custom sleep wallpaper no longer shows through the Home screen for a moment after a restart or wake (X3).
 - Preview on the web Bookmarks page no longer restarts the reader (test builds before build 6).
+- Preview finds pages with lists, tables, pictures that are shown as text, or some accented letters, which it turned away before (build 6).
 - Going to sleep from Home with custom sleep pictures spends less time on "Sleeping". The first sleep with each picture after updating still takes longer.
 - The Home screen's covers no longer show faintly behind a custom sleep picture (X3).
 - Lyra Carousel with Swap Side and Front Buttons on: the book cover no longer turns into an empty box when front Left or Right is the first button you press on Home.
