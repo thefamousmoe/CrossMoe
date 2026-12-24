@@ -386,12 +386,44 @@ BmpReaderError Bitmap::readNextRow(uint8_t* data, uint8_t* rowBuffer) const {
   return BmpReaderError::Ok;
 }
 
-BmpReaderError Bitmap::readRowGray(const int y, uint8_t* gray, uint8_t* rowBuffer) const {
+namespace {
+constexpr uint32_t SECTOR_BYTES = 512;
+}
+
+// Makes the window hold [offset, offset + count), keeping sectors already read.
+bool Bitmap::fillWindow(ReadWindow& window, const uint32_t offset, const size_t count) const {
+  const uint32_t end = window.start + window.length;
+  if (offset >= window.start && offset + count <= end) return true;
+  const uint32_t aligned = offset - offset % SECTOR_BYTES;
+  size_t keep = 0;
+  if (aligned >= window.start && aligned < end && end % SECTOR_BYTES == 0) {
+    keep = end - aligned;
+    memmove(window.data, window.data + (aligned - window.start), keep);
+  }
+  window.start = aligned;
+  window.length = keep;
+  if (!file.seek(aligned + keep)) return false;
+  const size_t want = (window.capacity - keep) / SECTOR_BYTES * SECTOR_BYTES;
+  const int got = file.read(window.data + keep, want);
+  if (got < 0) return false;
+  window.length += got;
+  return offset + count <= window.start + window.length;
+}
+
+BmpReaderError Bitmap::readRowGray(const int y, uint8_t* gray, uint8_t* rowBuffer, ReadWindow* window) const {
   if (y < 0 || y >= height) return BmpReaderError::BadDimensions;
   const uint32_t fileRow = topDown ? y : height - 1 - y;
-  if (!file.seek(bfOffBits + fileRow * rowBytes)) return BmpReaderError::SeekPixelDataFailed;
-  if (file.read(rowBuffer, rowBytes) != rowBytes) return BmpReaderError::ShortReadRow;
-  for (int x = 0; x < width; ++x) gray[x] = pixelLuminance(rowBuffer, x);
+  const uint32_t offset = bfOffBits + fileRow * rowBytes;
+  const uint8_t* row = rowBuffer;
+  // Two spare sectors cover a row that starts and ends part way through a sector.
+  if (window && window->data && window->capacity >= static_cast<size_t>(rowBytes) + 2 * SECTOR_BYTES) {
+    if (!fillWindow(*window, offset, rowBytes)) return BmpReaderError::ShortReadRow;
+    row = window->data + (offset - window->start);
+  } else {
+    if (!file.seek(offset)) return BmpReaderError::SeekPixelDataFailed;
+    if (file.read(rowBuffer, rowBytes) != rowBytes) return BmpReaderError::ShortReadRow;
+  }
+  for (int x = 0; x < width; ++x) gray[x] = pixelLuminance(row, x);
   return BmpReaderError::Ok;
 }
 

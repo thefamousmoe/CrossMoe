@@ -17,6 +17,7 @@ Release candidate 1 (build 8).
 - Sync servers, Calibre, plugins and other readers now see CrossMoe: the default device name is CrossMoe X3 (a name you typed yourself is kept), and reading history stays with your reader because it goes by a device ID that has not changed.
 - The Release Notes link opens CrossMoe's releases page.
 - Exporting support info now writes `/crossmoe-support.json`. An older `crossink-support.json` stays on the card and can be deleted.
+- Custom sleep pictures: preparing a picture the first time should be quicker.
 - About shows the build number beside the version, for telling test builds apart.
 - Holding Select on a bookmark opens the options above. It used to go straight to deleting it.
 - CrossMoe is now based on CrossInk 2.1.0. Sync on Sleep is CrossInk's final version of it.
