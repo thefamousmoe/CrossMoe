@@ -127,7 +127,24 @@ EInkDisplay::RefreshMode convertRefreshMode(HalDisplay::RefreshMode mode) {
   }
 }
 
+// Read by the X3 driver (scripts/patch_freeink_x3.py). Set only while arming the
+// one scrub over a direct gray page, so other scrubs keep their old behaviour.
+extern "C" {
+bool crossmoeDropDirectGray = false;
+}
+
 void HalDisplay::displayBuffer(HalDisplay::RefreshMode mode, bool turnOffScreen) {
+  if (directGrayScrubArmed) {
+    directGrayScrubArmed = false;
+    if (mode != RefreshMode::FULL_REFRESH) {
+      crossmoeDropDirectGray = true;
+      if (scrubNextHalfRefresh()) {
+        mode = RefreshMode::HALF_REFRESH;
+        LOG_DBG("HAL", "Single scrub pass over a direct gray page");
+      }
+      crossmoeDropDirectGray = false;
+    }
+  }
   HalSpiBus::Lock spiLock;
 
   // A resync would turn HALF back into a full sync from an assumed white screen.
@@ -144,6 +161,8 @@ void HalDisplay::displayBuffer(HalDisplay::RefreshMode mode, bool turnOffScreen)
 }
 
 void HalDisplay::displayWindow(uint16_t x, uint16_t y, uint16_t width, uint16_t height, bool turnOffScreen) {
+  // A window cannot be updated over direct gray; paint the whole frame.
+  if (directGrayScrubArmed) return displayBuffer(RefreshMode::FAST_REFRESH, turnOffScreen);
   rejectPlainUiBaseline();
   HalSpiBus::Lock spiLock;
   einkDisplay.displayWindow(x, y, width, height, turnOffScreen);
@@ -188,6 +207,7 @@ bool HalDisplay::scrubNextHalfRefresh() {
 }
 
 void HalDisplay::displayBufferAsync(HalDisplay::RefreshMode mode) {
+  if (directGrayScrubArmed) return displayBuffer(mode);
   rejectPlainUiBaseline();
   if (gpio.deviceIsX3() && mode == RefreshMode::HALF_REFRESH) {
     einkDisplay.requestResync(1);
@@ -210,6 +230,7 @@ HalDisplay::GrayscaleCapabilities HalDisplay::grayscaleCapabilities(GrayscaleMod
 bool HalDisplay::supportsAsyncGrayscaleBase() const { return grayscaleCapabilities().asyncBase; }
 
 bool HalDisplay::displayGrayscaleBase(GrayscaleMode mode, RefreshMode fallback, bool turnOffScreen) {
+  directGrayScrubArmed = false;  // A new gray pass replaces whatever is on the panel.
   rejectPlainUiBaseline();
   HalSpiBus::Lock spiLock;
   if (gpio.deviceIsX3() && fallback == HALF_REFRESH) einkDisplay.requestResync(1);
@@ -217,6 +238,7 @@ bool HalDisplay::displayGrayscaleBase(GrayscaleMode mode, RefreshMode fallback, 
 }
 
 void HalDisplay::refreshDisplay(HalDisplay::RefreshMode mode, bool turnOffScreen) {
+  if (directGrayScrubArmed) return displayBuffer(mode, turnOffScreen);
   rejectPlainUiBaseline();
   HalSpiBus::Lock spiLock;
 
@@ -284,6 +306,7 @@ void HalDisplay::copyGrayscaleBuffers(const uint8_t* lsbBuffer, const uint8_t* m
 }
 
 void HalDisplay::displayGrayscaleBase(RefreshMode fallback, bool turnOffScreen) {
+  directGrayScrubArmed = false;
   rejectPlainUiBaseline();
   // X3: a HALF or FULL fallback means the caller wants a clean base (e.g. the
   // sleep cover, a full-screen swap from arbitrary prior content). Without

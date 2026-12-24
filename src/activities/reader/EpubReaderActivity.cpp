@@ -9710,6 +9710,17 @@ bool EpubReaderActivity::renderContents(std::unique_ptr<Page> page, const int fo
 #else
   constexpr bool directPicturePage = false;
 #endif
+  // Turning the page after a direct picture page scrubs it in one pass (armed
+  // below). If that ghosts, set this true: the page turn then flashes on a blank
+  // screen first and draws the new page once.
+  constexpr bool CLEAN_BEFORE_PAGE_AFTER_PICTURE = false;
+  if (CLEAN_BEFORE_PAGE_AFTER_PICTURE && updatePanel && !directPicturePage && presentedPageUsesDirectGray &&
+      pagesUntilFullRefresh >= 0) {
+    renderer.clearScreen(ReaderUtils::readerBackgroundColor());
+    renderer.displayBuffer(HalDisplay::FULL_REFRESH);
+    // The panel is clean now, so the new page takes an ordinary update.
+    pagesUntilFullRefresh = SETTINGS.getRefreshFrequency();
+  }
   // The placeholder preview is itself a black-and-white paint, so skip it too.
   if (updatePanel && pageHasImagesNeedingDecode && !directPicturePage) {
     drawTextAndRules(needsTextGrayscale);
@@ -9895,6 +9906,9 @@ bool EpubReaderActivity::renderContents(std::unique_ptr<Page> page, const int fo
         return displayMonochromePage();
       }
       LOG_DBG("ERS", "Picture page sent straight to gray");
+#ifndef SIMULATOR
+      display.armDirectGrayScrub();
+#endif
       cleanImageBasePending = false;
       pagesUntilFullRefresh = 1;
       presentedPageUsesGrayscale = true;
