@@ -1,6 +1,6 @@
 ## [CrossMoe 1.3.0] - 2026-12-23
 
-Release candidate 1 (build 7).
+Release candidate 1 (build 8).
 
 ### Added
 
@@ -28,6 +28,7 @@ Release candidate 1 (build 7).
 - A bookmark on the last page of a chapter no longer opens one page early, which could happen on pages that hold only a picture, such as maps. Bookmarks you already saved work as they are.
 - The boot logo or a custom sleep wallpaper no longer shows through the Home screen for a moment after a restart or wake (X3).
 - Preview on the web Bookmarks page no longer restarts the reader (test builds before build 6).
+- Preview no longer fails with "the reader stopped while sending" a file from the book. The browser now does the unpacking, so the reader needs far less memory (build 7).
 - Preview finds pages with lists, tables, pictures that are shown as text, or some accented letters, which it turned away before (build 6).
 - Going to sleep from Home with custom sleep pictures spends less time on "Sleeping". The first sleep with each picture after updating still takes longer.
 - The Home screen's covers no longer show faintly behind a custom sleep picture (X3).

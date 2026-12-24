@@ -321,11 +321,26 @@ function entryUrl(state, name) {
   return '/api/bookmarks/entry?path=' + encodeURIComponent(state.book.path) + '&name=' + encodeURIComponent(name);
 }
 
+// The reader sends files as they are packed in the book; they are unpacked here.
+async function unpack(bytes, name) {
+  if (typeof DecompressionStream !== 'function') {
+    throw new NoPreview('this web browser is too old to unpack the book');
+  }
+  try {
+    const stream = new Blob([bytes]).stream().pipeThrough(new DecompressionStream('deflate-raw'));
+    return await new Response(stream).arrayBuffer();
+  } catch (error) {
+    throw new NoPreview(name + ' in the book could not be unpacked');
+  }
+}
+
 // One file from inside the book, as text or bytes. With optional set, a file
 // the book does not have gives null.
 async function readEntry(state, name, kind, optional) {
+  let response;
+  let bytes;
   try {
-    const response = await fetch(entryUrl(state, name));
+    response = await fetch(entryUrl(state, name));
     if (optional && response.status === 404) return null;
     // Every book has this file, so without it the book itself is the trouble.
     if (response.status === 404 && name === 'META-INF/container.xml') {
@@ -334,11 +349,15 @@ async function readEntry(state, name, kind, optional) {
     if (!response.ok) {
       throw new NoPreview('the reader could not open ' + name + ' in the book (error ' + response.status + ')');
     }
-    return await response[kind || 'text']();
+    bytes = await response.arrayBuffer();
   } catch (error) {
     if (error instanceof NoPreview) throw error;
-    throw new NoPreview('the reader stopped while sending ' + name);
+    // Which of the two tells a reader that went away from one that gave up.
+    throw new NoPreview(response ? 'the reader stopped part way through ' + name
+                                 : 'the reader did not answer when asked for ' + name);
   }
+  if (response.headers.get('X-Zip-Method') === 'deflate') bytes = await unpack(bytes, name);
+  return kind === 'arrayBuffer' ? bytes : new TextDecoder().decode(bytes);
 }
 
 function parseXml(source, type) {

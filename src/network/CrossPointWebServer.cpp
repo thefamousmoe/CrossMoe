@@ -2484,21 +2484,33 @@ void CrossPointWebServer::handleBookmarkEntry() const {
   }
   const std::string bookPath = path.c_str();  // must outlive zip, which only refers to it
   ZipFile zip(bookPath);
-  size_t size = 0;
-  if (!zip.getInflatedFileSize(name.c_str(), &size) || size == 0) {
+  ZipFile::FileStatSlim member = {};
+  if (!zip.open() || !zip.findFirstOpenMember(name.c_str(), member) || member.uncompressedSize == 0) {
     server->send(404, "text/plain", "Not found");
     return;
   }
+  constexpr uint16_t METHOD_STORED = 0;
+  constexpr uint16_t METHOD_DEFLATED = 8;
+  if (member.method != METHOD_STORED && member.method != METHOD_DEFLATED) {
+    server->send(415, "text/plain", "Unsupported compression");
+    return;
+  }
+
+  // The file is sent still packed and the browser unpacks it. Unpacking here
+  // needs a 32 KB window in one piece, which File Transfer may not have to spare.
+  server->sendHeader("X-Zip-Method", member.method == METHOD_DEFLATED ? "deflate" : "store");
+  member.method = METHOD_STORED;  // copy the bytes as they are
+  member.uncompressedSize = member.compressedSize;
 
   // Always a plain download: nothing from inside a book may run as a page here.
   server->sendHeader("X-Content-Type-Options", "nosniff");
   server->sendHeader("Content-Disposition", "attachment");
-  server->setContentLength(size);
+  server->setContentLength(member.compressedSize);
   server->send(200, "application/octet-stream", "");
   NetworkClient client = server->client();
   BookEntryOutput output(client);
   // A failure leaves the body short of Content-Length, which the page reports.
-  if (!zip.readFileToStream(name.c_str(), output, 1024)) {
+  if (!zip.readOpenMemberToStream(name.c_str(), member, output, 1024)) {
     LOG_ERR("WEB", "Cannot read %s from %s", name.c_str(), path.c_str());
     client.stop();
   }
