@@ -2,6 +2,19 @@
 
 > **A personal fork of [CrossInk](https://github.com/uxjulia/CrossInk)**, which is itself a fork of [CrossPoint Reader](https://github.com/crosspoint-reader/crosspoint-reader). CrossMoe keeps everything CrossInk v2.0.0 does and adds a few features I wanted for reading fantasy books on my Xteink X3.
 
+### Release candidate: 1.3.0-rc.1
+
+[CrossMoe 1.3.0-rc.1](../../releases/tag/v1.3.0-rc.1) is ready to try. It moves CrossMoe to [CrossInk 2.1.0](https://github.com/uxjulia/CrossInk/releases/tag/v2.1.0) and adds:
+
+- **Bookmark options:** hold Select on a bookmark to Rename, Move, Delete or Sort.
+- **Bookmarks in your web browser:** `crosspoint.local/bookmarks` does the same, with a page preview.
+- **Pictures Straight to Gray** (X3): pictures appear in gray at once, without showing black first.
+- Its own logo, and fixes for a bookmark opening one page early and for slow sleep from Home.
+
+<img src="https://raw.githubusercontent.com/thefamousmoe/CrossMoe/1a788e96a398d90b01802fc0d29df226cbb30ef2/docs/crossmoe/images/bookmark-options.png" width="200" alt="Bookmark options on the reader"> <img src="https://raw.githubusercontent.com/thefamousmoe/CrossMoe/1a788e96a398d90b01802fc0d29df226cbb30ef2/docs/crossmoe/images/web-preview.png" width="330" alt="Web Bookmarks page with a page preview">
+
+It is a pre-release, so **Check for Updates** does not offer it. **1.2.2 is still the stable download**, and the rest of this page describes it. See the [changelog with pictures](../../blob/release/zoom-search/docs/crossmoe/changelog.md) for everything CrossMoe adds.
+
 ### New since 1.2.0
 
 [CrossMoe 1.2.2](../../releases/tag/v1.2.2) includes everything below (1.2.1 was never released on its own).
