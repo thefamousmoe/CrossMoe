@@ -1,4 +1,6 @@
-## [CrossMoe 1.3.0] - 2026-12-23
+For a shorter version with pictures, see [docs/crossmoe/changelog.md](docs/crossmoe/changelog.md).
+
+## [CrossMoe 1.3.0] - 2026-12-24
 
 Release candidate 1 (build 9).
 
