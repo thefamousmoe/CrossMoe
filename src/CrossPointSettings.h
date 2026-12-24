@@ -745,6 +745,8 @@ class CrossPointSettings : public PersistableStore<CrossPointSettings> {
   // Image rendering mode in EPUB reader
   uint8_t imageRendering = IMAGES_DISPLAY;
   uint8_t imageGrayscale = 1;
+  // CrossMoe (X3): show EPUB picture pages in one gray pass, with no black-and-white first
+  uint8_t directPictureGray = 0;
   // Long-press Confirm (menu button) quick action in reader (0 = off)
   uint8_t longPressMenuAction = LONG_MENU_OFF;
   // Long-press Back quick action in reader (defaults to the historical file browser shortcut)

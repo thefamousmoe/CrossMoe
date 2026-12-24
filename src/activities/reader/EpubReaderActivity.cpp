@@ -7658,6 +7658,14 @@ bool EpubReaderActivity::restoreRenderModeToastRegion() {
   if (!renderModeToastRegionSaved || !renderModeToastRegionBuffer) {
     return false;
   }
+  // A black-and-white update over a direct gray page forces a full flashing
+  // refresh; redrawing the page goes straight back to gray instead.
+  if (presentedPageUsesDirectGray) {
+    renderModeToastRegionSaved = false;
+    renderModeToastRegionBuffer.reset();
+    renderModeToastRegionBufferSize = 0;
+    return false;
+  }
 #if defined(FREEINK_DEVICE_X4PRO) && FREEINK_DEVICE_X4PRO && !defined(SIMULATOR)
   if (presentedPageUsesGrayscale && renderer.isDisplayInverted()) {
     renderModeToastRegionSaved = false;
@@ -9693,7 +9701,17 @@ bool EpubReaderActivity::renderContents(std::unique_ptr<Page> page, const int fo
     }
     finalizeBufferComposition();
   };
-  if (updatePanel && pageHasImagesNeedingDecode) {
+  // CrossMoe: X3 picture pages can skip the black-and-white base and go straight
+  // to gray. A manual full refresh keeps the normal path.
+#ifndef SIMULATOR
+  const bool directPicturePage = updatePanel && needsImageGrayscale && SETTINGS.directPictureGray != 0 &&
+                                 gpio.deviceIsX3() && pagesUntilFullRefresh >= 0 &&
+                                 renderer.supportsStripGrayscale() && renderer.supportsDirectGrayscale();
+#else
+  constexpr bool directPicturePage = false;
+#endif
+  // The placeholder preview is itself a black-and-white paint, so skip it too.
+  if (updatePanel && pageHasImagesNeedingDecode && !directPicturePage) {
     drawTextAndRules(needsTextGrayscale);
     page->renderImagesWithPlaceholders(renderer, fontId, orientedMarginLeft, orientedMarginTop, foregroundBlack,
                                        /*renderCachedImages=*/true, SETTINGS.imageGrayscale);
@@ -9780,6 +9798,7 @@ bool EpubReaderActivity::renderContents(std::unique_ptr<Page> page, const int fo
     return true;
   }
   presentedPageUsesGrayscale = false;
+  presentedPageUsesDirectGray = false;
   const auto displayMonochromePage = [&]() {
 #if defined(FREEINK_DEVICE_X4PRO) && FREEINK_DEVICE_X4PRO && !defined(SIMULATOR)
     darkImageFrame.end();
@@ -9859,6 +9878,31 @@ bool EpubReaderActivity::renderContents(std::unique_ptr<Page> page, const int fo
   }
   if (darkImageGrayscale) return displayMonochromePage();
   const bool needsAnyGrayscale = needsTextGrayscale || needsImageGrayscale;
+  // Falls through to the two-step path if the scratch or the direct pass is unavailable.
+  if (directPicturePage && ensureGrayscaleStripScratch()) {
+    if (pendingFontDamagedToast) drawRenderModeToastBuffer(tr(STR_FONT_DAMAGED));
+    if (renderer.displayDirectGrayscaleBase(HalDisplay::FAST_REFRESH)) {
+      auto renderPictureOverlays = [&]() {
+        finalizeBufferComposition();
+        renderStatusBar();
+        drawPageFeedback(true);
+      };
+      if (!EpubGrayscale::runDirectPicturePass(
+              renderer, *page, fontId, orientedMarginLeft, orientedMarginTop, grayscaleStripScratch.get(),
+              grayscaleStripScratchSize,
+              [](void* context) { (*static_cast<const decltype(renderPictureOverlays)*>(context))(); },
+              &renderPictureOverlays, needsTextGrayscale, foregroundBlack)) {
+        return displayMonochromePage();
+      }
+      LOG_DBG("ERS", "Picture page sent straight to gray");
+      cleanImageBasePending = false;
+      pagesUntilFullRefresh = 1;
+      presentedPageUsesGrayscale = true;
+      presentedPageUsesDirectGray = true;
+      return true;
+    }
+    LOG_ERR("ERS", "Direct picture grayscale unavailable; using two-step path");
+  }
   // The UC8179 driver still enforces any resync of its own. Don't turn this
   // optional entry into a general fast refresh or use it after a gray/image
   // frame, visible loader, wake, manual refresh, or a mandatory 1-page cadence.

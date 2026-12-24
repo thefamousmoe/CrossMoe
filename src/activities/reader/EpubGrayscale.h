@@ -22,6 +22,13 @@ bool runAbsoluteImageGrayscalePass(GfxRenderer& renderer, const Page& page, int 
                                    void (*renderOverlays)(void*) = nullptr, void* context = nullptr,
                                    bool needsTextGrayscale = false, bool foregroundBlack = true);
 
+// One-pass gray page using the small strip scratch, so it needs no PSRAM. The
+// caller has started a direct gray pass. Strips inherit text, bars and feedback
+// from the BW frame, which is left untouched.
+bool runDirectPicturePass(GfxRenderer& renderer, const Page& page, int fontId, int marginLeft, int marginTop,
+                          uint8_t* scratch, size_t scratchSize, void (*renderOverlays)(void*), void* context,
+                          bool needsTextGrayscale, bool foregroundBlack);
+
 // Preserves the live BW buffer and existing controller synchronization. False
 // leaves the caller responsible for its existing BW-snapshot fallback.
 bool runTiledGrayscalePass(GfxRenderer& renderer, const Page& page, int fontId, int marginLeft, int marginTop,

@@ -101,6 +101,43 @@ bool runAbsoluteImageGrayscalePass(GfxRenderer& renderer, const Page& page, cons
   return true;
 }
 
+bool runDirectPicturePass(GfxRenderer& renderer, const Page& page, const int fontId, const int marginLeft,
+                          const int marginTop, uint8_t* scratch, const size_t scratchSize,
+                          void (*renderOverlays)(void*), void* context, const bool needsTextGrayscale,
+                          const bool foregroundBlack) {
+  const int displayHeight = renderer.getDisplayHeight();
+  const int widthBytes = renderer.getDisplayWidthBytes();
+  const int scratchRows = scratch ? static_cast<int>(std::min<size_t>(scratchSize / widthBytes, displayHeight)) : 0;
+  if (!renderer.grayPlanesAreAbsolute() || scratchRows <= 0) {
+    LOG_ERR("EPS", "Cannot render direct picture page");
+    return false;
+  }
+  // The controller takes each plane top to bottom, all of LSB before MSB.
+  for (const auto mode : {GfxRenderer::GRAYSCALE_LSB, GfxRenderer::GRAYSCALE_MSB}) {
+    renderer.setRenderMode(mode);
+    for (int y = 0; y < displayHeight; y += scratchRows) {
+      const int rows = std::min(scratchRows, displayHeight - y);
+      // Black/white have the same bit in both absolute planes, so seed from the
+      // BW frame before replacing the pictures with their gray shades.
+      memcpy(scratch, renderer.getFrameBuffer() + static_cast<size_t>(y) * widthBytes,
+             static_cast<size_t>(rows) * widthBytes);
+      renderer.beginStripTarget(scratch, y, rows);
+      if (needsTextGrayscale) page.renderText(renderer, fontId, marginLeft, marginTop, foregroundBlack);
+      const bool ok = page.renderImages(renderer, fontId, marginLeft, marginTop, foregroundBlack);
+      // Feedback or clipping highlights may overlap the picture itself.
+      if (ok && renderOverlays) renderOverlays(context);
+      renderer.endStripTarget();
+      if (!ok) return false;
+      renderer.writeGrayscalePlaneStrip(mode == GfxRenderer::GRAYSCALE_LSB, scratch, y, rows);
+    }
+  }
+  // BW mode cancels an unfinished absolute pass, so display before switching.
+  renderer.displayGrayBuffer();
+  renderer.setRenderMode(GfxRenderer::BW);
+  renderer.cleanupGrayscaleWithFrameBuffer();
+  return true;
+}
+
 bool runTiledGrayscalePass(GfxRenderer& renderer, const Page& page, const int fontId, const int marginLeft,
                            const int marginTop, const bool foregroundBlack, const bool needsTextGrayscale,
                            const bool needsImageGrayscale, uint8_t* scratch, const size_t scratchSize,

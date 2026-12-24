@@ -523,6 +523,7 @@ class EpubReaderActivity final : public Activity {
   int lastPresentedSpine = -1;
   int lastPresentedPage = -1;
   bool presentedPageUsesGrayscale = false;
+  bool presentedPageUsesDirectGray = false;
   bool chapterCountRefreshPending = false;
   void renderIdle() override;
   int fitSearchPageWindow(Page& page, int fontId, int layoutMarginTop) const;
