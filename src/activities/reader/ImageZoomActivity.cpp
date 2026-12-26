@@ -25,7 +25,7 @@ constexpr int MAX_ZOOMED_EDGE = 6144;
 bool blackAndWhiteZoom() { return gpio.deviceIsX3(); }
 
 // The same update the reading page uses: only changed pixels are driven hard.
-void showBlackAndWhiteView(GfxRenderer& renderer) {
+void showBlackAndWhiteView(const GfxRenderer& renderer) {
   if (renderer.isDisplayInverted())
     renderer.displayBuffer(HalDisplay::FAST_REFRESH);
   else

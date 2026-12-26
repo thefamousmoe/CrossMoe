@@ -27,8 +27,8 @@
 #include "util/FrontlightSchedule.h"
 #include "util/PluginLocations.h"
 #include "util/ReaderStatusBarJson.h"
-#include "util/TwoFingerSwipe.h"
 #include "util/SettingsKeep.h"
+#include "util/TwoFingerSwipe.h"
 
 bool CrossPointSettings::fadingFixSupported() {
   const auto board = BoardConfig::ACTIVE.board;

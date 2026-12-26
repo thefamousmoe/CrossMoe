@@ -1,5 +1,11 @@
 For a shorter version with pictures, see [docs/crossmoe/changelog.md](docs/crossmoe/changelog.md).
 
+## [CrossMoe 1.3.1] - Unreleased
+
+### Changed
+
+- Code style tidy-up so the checks on GitHub pass. Nothing changes on the reader.
+
 ## [CrossMoe 1.3.0] - 2026-12-26
 
 CrossMoe moves to CrossInk 2.1.0.

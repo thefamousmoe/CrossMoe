@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <cstdlib>
 #include <cstring>
+#include <iterator>
 
 namespace {
 constexpr const char* ELLIPSIS = "\xE2\x80\xA6";
@@ -22,10 +23,7 @@ inline bool isTag(const char* name, const char* expected) { return std::strcmp(n
 bool isBlockTag(const char* name) {
   static constexpr const char* blocks[] = {"p",  "div", "br", "li", "h1", "h2", "h3",         "h4",      "h5",
                                            "h6", "tr",  "td", "th", "dd", "dt", "blockquote", "section", "hr"};
-  for (const char* block : blocks) {
-    if (isTag(name, block)) return true;
-  }
-  return false;
+  return std::any_of(std::begin(blocks), std::end(blocks), [name](const char* block) { return isTag(name, block); });
 }
 
 // Named entities common in ebooks (punctuation and Latin-1 letters).
@@ -41,10 +39,9 @@ const char* namedEntity(const char* name) {
       {"ntilde", "\xC3\xB1"},    {"uuml", "\xC3\xBC"},      {"ouml", "\xC3\xB6"},       {"auml", "\xC3\xA4"},
       {"euml", "\xC3\xAB"},      {"iuml", "\xC3\xAF"},      {"ccedil", "\xC3\xA7"},     {"szlig", "\xC3\x9F"},
   };
-  for (const auto& entry : table) {
-    if (isTag(name, entry.name)) return entry.utf8;
-  }
-  return nullptr;
+  const auto* const found =
+      std::find_if(std::begin(table), std::end(table), [name](const auto& entry) { return isTag(name, entry.name); });
+  return found == std::end(table) ? nullptr : found->utf8;
 }
 
 // Drop a multi-byte UTF-8 character cut off at the end of the string.

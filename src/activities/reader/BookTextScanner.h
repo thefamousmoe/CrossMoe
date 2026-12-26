@@ -75,7 +75,7 @@ class BookTextScanner final : public Print {
   char entity[12] = {};
   uint8_t entityLen = 0;
   bool lastWasSpace = true;
-  bool heldC2 = false;  // first byte of a possible raw soft hyphen
+  bool heldC2 = false;     // first byte of a possible raw soft hyphen
   uint8_t quoteBytes = 0;  // bytes held of a possible curly apostrophe (E2 80 98/99)
 
   // Emitted visible text, as a ring of the most recent bytes.
