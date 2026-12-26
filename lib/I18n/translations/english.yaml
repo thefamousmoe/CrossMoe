@@ -1080,7 +1080,7 @@ STR_NOTES_MOE_SEARCH_BODY: "Search Book can look for a word or phrase you type, 
 STR_NOTES_MOE_BOOKMARKS_TITLE: "Organize Your Bookmarks"
 STR_NOTES_MOE_BOOKMARKS_BODY: "Hold Select on a bookmark to Rename, Move, Delete or Sort. You can also do this at crosspoint.local/bookmarks."
 STR_NOTES_MOE_PICTURES_TITLE: "Black and White Pictures"
-STR_NOTES_MOE_PICTURES_BODY: "Pictures now start in black and white, so page turns over them do not blink. Gray is still under Images."
+STR_NOTES_MOE_PICTURES_BODY: "Pictures now start in black and white, so page turns over them do not blink. For gray, set Images to Display."
 STR_NOTES_MOE_MENU_TITLE: "More Settings in the Book"
 STR_NOTES_MOE_MENU_BODY: "Dark Mode, Refresh Frequency and Sunlight Fading Fix are on the reader menu's Settings tab."
 STR_CHAPTER_PROGRESS_PERCENTAGE: "Chapter Progress Percentage"
