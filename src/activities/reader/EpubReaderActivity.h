@@ -97,7 +97,7 @@ class EpubReaderActivity final : public Activity {
     uint8_t ruledLines = 0;
     uint8_t twoToneTextAA = 0;
     uint8_t imageRendering = 0;
-    uint8_t imageGrayscale = 1;
+    uint8_t imageGrayscale = 0;
     uint8_t extraParagraphSpacing = 1;
     uint8_t forceParagraphIndents = 0;
     uint8_t focusReadingEnabled = 0;
@@ -524,6 +524,9 @@ class EpubReaderActivity final : public Activity {
   int lastPresentedPage = -1;
   bool presentedPageUsesGrayscale = false;
   bool presentedPageUsesDirectGray = false;
+  // Last page painted to the panel. Unlike lastPresented*, a redraw keeps it.
+  int paintedSpine = -1;
+  int paintedPage = -1;
   bool chapterCountRefreshPending = false;
   void renderIdle() override;
   int fitSearchPageWindow(Page& page, int fontId, int layoutMarginTop) const;
@@ -663,6 +666,7 @@ class EpubReaderActivity final : public Activity {
                       bool autoLookupInitialWord = false, bool searchMode = false);
   // Search the whole book for text picked on the page, then jump to a match.
   void openBookSearch(const std::string& text);
+  void openTypedSearch();
   void openSearchResultsList();
   void startBookSearchActivity(const std::string& text, bool returnToOriginOnCancel);
   void captureSearchOrigin();

@@ -1,27 +1,31 @@
-## [CrossMoe 1.3.0] - 2026-12-23
+## [CrossMoe 1.3.0] - 2026-12-26
 
-Release candidate 1 (build 9).
+CrossMoe moves to CrossInk 2.1.0.
 
 ### Added
 
 - Everything in [CrossInk 2.1.0](https://github.com/uxjulia/CrossInk/releases/tag/v2.1.0), including Prepare Books While Charging, a Dark Mode schedule, WPM in the status bar and Set as Default Reader Settings. Its full list is further down.
+- Type your own search: Search Book now asks whether to pick a word on the page or type a word or phrase on the keyboard. Typed searches use the same results list, preview and Stay. They match whole words, ignore capitals, find apostrophes typed the plain way ("don't") whichever style the book uses, and include punctuation as the book has it.
 - View Bookmarks options: hold Select on a bookmark to Rename, Move, Delete or Sort. Sort by Book order, Custom (the order you arrange), A–Z or Z–A; each book remembers its own sort. Names and order stay on the device and are not synced.
-- Pictures Straight to Gray (Settings > Reader on the X3, and the web portal): pictures and cover pages in EPUBs appear in gray at once instead of black first and then gray. Turning the page or opening a menu over a picture redraws in one pass, with no black flash. Off by default. It does nothing in Dark Mode.
-- Rename bookmarks from the web portal: the new Bookmarks page at `crosspoint.local/bookmarks` lists your books with bookmarks. Each name has its own Save button, and saving one leaves the others you are typing alone.
-- The web Bookmarks page can also Move, Sort and Delete, the same way as on the reader. It lists bookmarks in the same order as View Bookmarks, and each book's sort and Custom order are shared: change them in either place and the other follows. While you move a bookmark, its row is highlighted and stays in view.
+- Bookmarks page on the web portal: `crosspoint.local/bookmarks` lists your books with bookmarks. Rename, Move, Sort and Delete them there, in the same order as View Bookmarks. Each name has its own Save button, and saving one leaves the others you are typing alone.
 - A Preview button on the web Bookmarks page shows the bookmarked page without downloading the book: its text from the first words of the page, or its picture. A renamed text bookmark shows the passage the page starts in. When it can't pick out the page for certain, it says "Preview not available" and why.
+- Reader menu: Dark Mode, Refresh Frequency and Sunlight Fading Fix (X3 and X4) are now on its Settings tab, so you don't have to leave the book.
+- Your CrossMoe settings and button assignments survive a visit to regular CrossInk: CrossMoe keeps its own copy and puts them back. A button you changed to something else there stays changed; one you set back to its default there is restored.
 
 ### Changed
 
+- CrossMoe is now based on CrossInk 2.1.0. Sync on Sleep is CrossInk's final version of it.
+- Images now defaults to Display (B&W), and settings and books saved with gray pictures switch to it once. Display (gray) is still there if you pick it. In Display (B&W), page turns and menus over pictures no longer blink; faint traces can show until the next Refresh Frequency cleanup. Picture zoom is black and white either way (X3).
+- Holding Select on a bookmark opens the options above. It used to go straight to deleting it.
+- Lyra Carousel with Swap Side and Front Buttons on: Home no longer highlights a menu icon on its own, either at startup or when you come back from another screen. An icon is highlighted only once you press front Left or Right, and Select does nothing until then.
 - The boot screen and the built-in sleep screen show the CrossMoe logo and name. Custom boot and sleep images, if you use them, still replace these.
 - Screens, messages and the web portal that said CrossInk now say CrossMoe, and the portal has the CrossMoe logo. Credits, licenses, the `crosspoint.local` address and CrossPoint names are unchanged.
 - Sync servers, Calibre, plugins and other readers now see CrossMoe: the default device name is CrossMoe X3 (a name you typed yourself is kept), and reading history stays with your reader because it goes by a device ID that has not changed.
 - The Release Notes link opens CrossMoe's releases page.
 - Exporting support info now writes `/crossmoe-support.json`. An older `crossink-support.json` stays on the card and can be deleted.
+- Short "done" messages such as Book cache deleted or Clipping saved stay up for a shorter time, so the buttons work again sooner.
 - Custom sleep pictures: preparing a picture the first time should be quicker.
-- About shows the build number beside the version, for telling test builds apart.
-- Holding Select on a bookmark opens the options above. It used to go straight to deleting it.
-- CrossMoe is now based on CrossInk 2.1.0. Sync on Sleep is CrossInk's final version of it.
+- If Power is still held when the reader is about to turn off, it waits up to 10 seconds for you to let go, to help avoid fuzz on the screen (X3).
 - Each book is indexed again the first time you open it.
 - Reading stats move to a new format. If you go back to CrossMoe 1.2.2, expect reading recorded after the upgrade not to show.
 
@@ -29,12 +33,13 @@ Release candidate 1 (build 9).
 
 - A bookmark on the last page of a chapter no longer opens one page early, which could happen on pages that hold only a picture, such as maps. Bookmarks you already saved work as they are.
 - The boot logo or a custom sleep wallpaper no longer shows through the Home screen for a moment after a restart or wake (X3).
-- Preview on the web Bookmarks page no longer restarts the reader (test builds before build 6).
-- Preview no longer fails with "the reader stopped while sending" a file from the book. The browser now does the unpacking, so the reader needs far less memory (build 7).
-- Preview finds pages with lists, tables, pictures that are shown as text, or some accented letters, which it turned away before (build 6).
 - Going to sleep from Home with custom sleep pictures spends less time on "Sleeping". The first sleep with each picture after updating still takes longer.
 - The Home screen's covers no longer show faintly behind a custom sleep picture (X3).
+- Falling asleep while reading with the Quick Resume moon screen now runs a full screen cleanup, to clear speckle and faint lettering (X3). The screen flashes a few times as it goes to sleep.
+- Waking from the moon screen with Text Anti-Aliasing on now cleans the whole page once, to stop speckle and faint old text (X3).
+- Opening File Transfer and other Wi-Fi screens with Sunlight Fading Fix on no longer leaves the previous screen showing faintly behind them (X3).
 - Lyra Carousel with Swap Side and Front Buttons on: the book cover no longer turns into an empty box when front Left or Right is the first button you press on Home.
+- Changing Auto-Rotate or Rotation Delay from the reader menu in a book with its own reader settings no longer saves that book's settings as your defaults.
 
 ## [CrossMoe 1.2.2] - 2026-12-21
 

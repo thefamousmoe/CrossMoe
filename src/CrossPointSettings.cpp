@@ -28,6 +28,7 @@
 #include "util/PluginLocations.h"
 #include "util/ReaderStatusBarJson.h"
 #include "util/TwoFingerSwipe.h"
+#include "util/SettingsKeep.h"
 
 bool CrossPointSettings::fadingFixSupported() {
   const auto board = BoardConfig::ACTIVE.board;
@@ -507,6 +508,8 @@ void CrossPointSettings::toJson(JsonDocument& doc) const {
   // Images is a combined UI choice; retain the original persisted pair for compatibility.
   doc["imageRendering"] = imageRendering;
   doc["imageGrayscale"] = imageGrayscale;
+  doc["imageGrayscaleChosen"] = true;
+  doc["crossmoe"] = 1;  // stock CrossInk drops this, which is how its rewrite is recognized
 
   JsonArray displaySlots = doc["displayStatusBar"].to<JsonArray>();
   for (const auto item : displayStatusBar.slots) displaySlots.add(static_cast<uint8_t>(item));
@@ -700,9 +703,19 @@ bool CrossPointSettings::fromJson(JsonVariantConst doc, bool importingCrossPoint
     this->*(info.valuePtr) = value;
   });
 
+  // Resave a file without the CrossMoe marker, which also writes the settings copy.
+  if (doc["crossmoe"].isNull()) needsResave = true;
+
   // The dynamic Images setting is intentionally absent from the generic field loop.
   imageRendering = clamp(doc["imageRendering"] | imageRendering, IMAGE_RENDERING_COUNT, imageRendering);
-  imageGrayscale = clamp(doc["imageGrayscale"] | imageGrayscale, 2, imageGrayscale);
+  // CrossMoe: black and white is the default. Gray saved before the choice existed (no marker)
+  // moves to it once; a gray choice made since then is kept.
+  if (doc["imageGrayscaleChosen"].isNull()) {
+    imageGrayscale = 0;
+    needsResave = true;
+  } else {
+    imageGrayscale = clamp(doc["imageGrayscale"] | imageGrayscale, 2, imageGrayscale);
+  }
 
   // Retire the old blanket touch gate. Its saved value must not leave hidden restrictions.
   disablePageTurnGestures = clamp(doc["disablePageTurnGestures"] | uint8_t{0}, 2, 0);
@@ -1078,7 +1091,9 @@ bool CrossPointSettings::saveToFile() const {
   JsonDocument doc;
   toJson(doc);
   WifiTransmitPower::setLimit(doc["wifiTransmitPower"] | uint8_t{0});
-  return PersistableStoreBase::writeDocToFileAtomic(SETTINGS_FILE_JSON, doc);
+  if (!PersistableStoreBase::writeDocToFileAtomic(SETTINGS_FILE_JSON, doc)) return false;
+  SettingsKeep::save(doc);
+  return true;
 }
 
 bool CrossPointSettings::loadFromFile() {
@@ -1088,6 +1103,13 @@ bool CrossPointSettings::loadFromFile() {
   auto loadJsonSettings = [this](const char* path, bool migrateToCurrentPath) -> JsonLoadStatus {
     JsonDocument doc;
     if (PersistableStoreBase::readDocFromFile(path, doc)) {
+      if (!migrateToCurrentPath && doc["crossmoe"].isNull()) {
+        // Nothing is loaded yet, so this document holds the defaults stock resets to.
+        JsonDocument defaults;
+        toJson(defaults);
+        // With a copy present the file came back from stock, which keeps the gray choice.
+        if (SettingsKeep::restore(doc, defaults)) doc["imageGrayscaleChosen"] = true;
+      }
       bool result = false;
       bool resave = false;
       {

@@ -163,6 +163,9 @@ enum class ReaderDrawerCatalogItem : uint8_t {
   ZoomImage,
   AutoRotate,
   RotationDelay,
+  DarkMode,
+  RefreshFrequency,
+  SunlightFadingFix,
   SetBookReaderSettingsAsDefault,
 };
 
@@ -178,10 +181,11 @@ struct ReaderDrawerAvailability {
   bool bookStatsEnabled = true;
   bool hasMotionSensor = false;  // Auto-Rotate rows need the IMU
   bool hasBookReaderOverrides = false;
+  bool hasFadingFix = false;
 };
 
 struct ReaderDrawerTabCatalog {
-  std::array<ReaderDrawerCatalogItem, 13> items{};
+  std::array<ReaderDrawerCatalogItem, 16> items{};
   uint8_t count = 0;
 
   constexpr void add(const ReaderDrawerCatalogItem item) { items[count++] = item; }
@@ -255,6 +259,10 @@ constexpr ReaderDrawerCatalog makeReaderDrawerCatalog(const ReaderDrawerAvailabi
 
   auto& settings = catalog[static_cast<size_t>(ReaderDrawerTab::Settings)];
   settings.add(ReaderDrawerCatalogItem::StatusBar);
+  // Device-wide display settings, also under Settings > Display.
+  settings.add(ReaderDrawerCatalogItem::DarkMode);
+  settings.add(ReaderDrawerCatalogItem::RefreshFrequency);
+  if (available.hasFadingFix) settings.add(ReaderDrawerCatalogItem::SunlightFadingFix);
   settings.add(ReaderDrawerCatalogItem::Controls);
 #if CROSSINK_APP_CAP_TOUCH
   if (!available.buttonDevice) settings.add(ReaderDrawerCatalogItem::BookWordHoldAction);

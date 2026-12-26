@@ -48,9 +48,10 @@ def patch_freeink_x3(env):
     eol = "\r\n" if "\r\n" in content else "\n"
     old = OLD.replace("\n", eol)
     if content.count(old) != 1:
-        raise RuntimeError("patch_freeink_x3: skipInitialResync() not found in " + driver)
+        raise RuntimeError("patch_freeink_x3: expected text not found once in " + driver)
+    content = content.replace(old, NEW.replace("\n", eol))
     with open(driver, "w", encoding="utf-8", newline="") as f:
-        f.write(content.replace(old, NEW.replace("\n", eol)))
+        f.write(content)
     print("patch_freeink_x3: patched Uc8253X3Driver.cpp")
 
 

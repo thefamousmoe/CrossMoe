@@ -1396,6 +1396,25 @@ static void sleepWithChargingPreparation(SleepRequest request) {
   if (sleepSync && !usbWakeRequested) runSleepSync(*sleepSync);
 #endif
 
+  // X3: holding Power through sleep left fuzz on the screen. The one wait for its release came after
+  // the panel was already asleep and the SD rail off, so wait here, before anything is switched off.
+  // Cause not proven. Bounded, so a stuck button cannot keep the reader awake here.
+  if (!prepare && gpio.deviceIsX3()) {
+    constexpr uint32_t RELEASE_LIMIT_MS = 10000;
+    const auto powerHeld = [] {
+      gpio.update();
+      delay(10);  // longer than the input debounce
+      gpio.update();
+      return gpio.isPressed(HalGPIO::BTN_POWER);
+    };
+    const uint32_t started = millis();
+    bool stillHeld = powerHeld();
+    while (stillHeld && millis() - started < RELEASE_LIMIT_MS) {
+      delay(20);
+      stillHeld = powerHeld();
+    }
+  }
+
   // Last chance to sample: startDeepSleep() cuts the SD rail on X3, so nothing
   // can be written again until the next wake.
   BatteryDiagnosticLog::record(BatteryDiagnosticLog::Event::Sleep, BoardConfig::ACTIVE.name);
@@ -1942,6 +1961,11 @@ void setup() {
     case BootResume::Network:
       LOG_INF("BOOT", "Minimal network boot ready: target=%lu free=%u maxAlloc=%u",
               static_cast<unsigned long>(snapshotTarget), ESP.getFreeHeap(), ESP.getMaxAllocHeap());
+#ifndef SIMULATOR
+      // The restart cleared the controller's record of the old screen, which is still on the
+      // panel. Scrub once, or Sunlight Fading Fix leaves its outline behind the first screen.
+      if (gpio.deviceIsX3()) display.armScrubNextPaint();
+#endif
       break;
     case BootResume::SplashlessWake:
       // Like upstream, clean the first Home paint unless a saved frame restores
@@ -1958,6 +1982,11 @@ void setup() {
           // begin() clears the X3 controller RAM. Restore the saved frame as
           // the baseline for the first reader paint without refreshing the panel.
           renderer.cleanupGrayscaleWithFrameBuffer();
+#ifndef SIMULATOR
+          // With Text Anti-Aliasing on, the first paint is a gentle gray base that barely
+          // touches unchanged pixels. Scrub the whole page once first.
+          display.armScrubNextPaint();
+#endif
           allowFastInitialReaderRefresh = true;
           x3WakeNeedsRefresh = false;
         }

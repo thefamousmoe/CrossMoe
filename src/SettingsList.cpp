@@ -155,10 +155,6 @@ void forEachBaseSetting(SettingVisitor visitor, void* context) {
       [] { return ImageDisplayMode::selected(SETTINGS.imageRendering, SETTINGS.imageGrayscale); },
       [](const uint8_t mode) { ImageDisplayMode::apply(mode, SETTINGS.imageRendering, SETTINGS.imageGrayscale); },
       "imageRendering", StrId::STR_CAT_READER));
-  if (gpio.deviceIsX3()) {
-    add(SettingInfo::Toggle(StrId::STR_DIRECT_PICTURE_GRAY, &CrossPointSettings::directPictureGray, "directPictureGray",
-                            StrId::STR_CAT_READER));
-  }
   add(SettingInfo::Toggle(StrId::STR_DISABLE_TOUCHSCREEN, &CrossPointSettings::disableReaderTouchscreen,
                           "disableReaderTouchscreen", StrId::STR_CAT_READER));
   add(SettingInfo::Toggle(StrId::STR_EXTRA_SPACING, &CrossPointSettings::extraParagraphSpacing, "extraParagraphSpacing",

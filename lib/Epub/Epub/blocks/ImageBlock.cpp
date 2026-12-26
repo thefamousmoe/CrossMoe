@@ -675,7 +675,7 @@ bool ImageBlock::sourceDimensions(int& outWidth, int& outHeight) const {
 }
 
 bool ImageBlock::buildZoomCache(GfxRenderer& renderer, const std::string& cachePath, const int drawWidth,
-                                const int drawHeight) const {
+                                const int drawHeight, const bool grayscale) const {
   if (drawWidth <= 0 || drawHeight <= 0 || drawWidth > UINT16_MAX || drawHeight > UINT16_MAX) return false;
 
   HeapByteBuffer source;
@@ -702,8 +702,8 @@ bool ImageBlock::buildZoomCache(GfxRenderer& renderer, const std::string& cacheP
   config.y = 0;
   config.maxWidth = drawWidth;
   config.maxHeight = drawHeight;
-  config.useGrayscale = true;
-  config.finalMonochrome = false;
+  config.useGrayscale = grayscale;
+  config.finalMonochrome = !grayscale;
   config.useDithering = true;
   config.performanceMode = false;
   config.useExactDimensions = true;
@@ -753,8 +753,8 @@ bool ImageBlock::hasZoomCache(const std::string& cachePath, const int drawWidth,
 }
 
 bool ImageBlock::renderZoomCache(GfxRenderer& renderer, const std::string& cachePath, const int x, const int y,
-                                 const int drawWidth, const int drawHeight) {
-  return renderFromCache(renderer, cachePath, x, y, drawWidth, drawHeight, /*imageGrayscale=*/true);
+                                 const int drawWidth, const int drawHeight, const bool grayscale) {
+  return renderFromCache(renderer, cachePath, x, y, drawWidth, drawHeight, grayscale);
 }
 
 bool ImageBlock::serialize(Print& file) {

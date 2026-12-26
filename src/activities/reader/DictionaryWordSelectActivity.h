@@ -8,6 +8,7 @@
 #include <string>
 #include <vector>
 
+#include "components/OptionPopup.h"
 #include "../Activity.h"
 #include "CrossPointSettings.h"
 #include "util/DictionaryLookupController.h"
@@ -72,11 +73,15 @@ class DictionaryWordSelectActivity final : public Activity {
   void render(RenderLock&&) override;
 
   // Search Book reuses this picker: Confirm returns the selected word as a
-  // WordResult instead of opening the dictionary.
+  // WordResult instead of opening the dictionary. It first asks whether to pick
+  // a word or type one; "type" returns an empty WordResult.
   void setSearchMode(bool enabled) { searchMode_ = enabled; }
 
  private:
   bool searchMode_ = false;
+  OptionPopup searchChooser_;
+  bool typeSearchChosen_ = false;
+  bool searchChooserCancelled_ = false;
   std::unique_ptr<Page> page;
   int marginLeft;
   int marginTop;

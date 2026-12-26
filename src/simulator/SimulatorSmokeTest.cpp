@@ -1286,15 +1286,16 @@ struct ReaderDrawerLayoutSmokeTest {
         legacy["imageRendering"] = rendering;
         legacy["imageGrayscale"] = grayscale;
         SETTINGS.fromJson(legacy.as<JsonVariantConst>());
-        valid &= images->valueGetter() == ImageDisplayMode::selected(rendering, grayscale);
+        // Gray saved without the choice marker moves to black and white.
+        valid &= images->valueGetter() == ImageDisplayMode::selected(rendering, 0);
         JsonDocument saved;
         SETTINGS.toJson(saved);
-        valid &= saved["imageRendering"].as<int>() == rendering && saved["imageGrayscale"].as<int>() == grayscale;
+        valid &= saved["imageRendering"].as<int>() == rendering && saved["imageGrayscale"].as<int>() == 0;
         valid &= SETTINGS.saveToFile();
         SETTINGS.imageRendering = 0;
         SETTINGS.imageGrayscale = 1;
         SETTINGS.loadFromFile();
-        valid &= SETTINGS.imageRendering == rendering && SETTINGS.imageGrayscale == grayscale;
+        valid &= SETTINGS.imageRendering == rendering && SETTINGS.imageGrayscale == 0;
       }
     }
     for (uint8_t mode = 0; mode < ImageDisplayMode::Count; ++mode) {

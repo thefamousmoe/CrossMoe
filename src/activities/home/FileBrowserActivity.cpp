@@ -46,7 +46,7 @@ namespace fui = freeink::ui;
 
 namespace {
 constexpr unsigned long GO_HOME_MS = 1000;
-constexpr unsigned long COMPLETED_FEEDBACK_MS = 1000;
+constexpr unsigned long COMPLETED_FEEDBACK_MS = BookActions::CONFIRM_TOAST_MS;
 constexpr int ROOT_HINT_GAP = 20;
 constexpr size_t NAME_BUFFER_SIZE = BookActions::FILE_NAME_BUFFER_SIZE;
 constexpr fui::ActionId ACTION_ROW = 1;

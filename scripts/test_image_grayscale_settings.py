@@ -190,6 +190,26 @@ int main() {
       assert(std::strcmp(migrated.readerSettings.sdFontFamilyName, "OldFont") == 0);
     }
   }
+  // Gray saved before black and white became the default was stored as 1. Such a book
+  // follows the global setting; only a gray choice made since (stored as 2) is kept.
+  for (uint8_t global : {0, 1}) {
+    globalSnapshot.imageGrayscale = global;
+    BookReaderSettingsData chosen;
+    chosen.readerSettings = globalSnapshot;
+    chosen.readerSettingsOverrideMask = IMAGE_GRAYSCALE_OVERRIDE;
+    chosen.readerSettings.imageGrayscale = 0;
+    assert(saveBookReaderSettingsFile("", chosen));
+    const auto blackAndWhite = Storage.bytes;
+    chosen.readerSettings.imageGrayscale = 1;
+    assert(saveBookReaderSettingsFile("", chosen));
+    size_t grayByte = 0;
+    while (grayByte < Storage.bytes.size() && Storage.bytes[grayByte] == blackAndWhite[grayByte]) grayByte++;
+    assert(grayByte < Storage.bytes.size() && Storage.bytes[grayByte] == 2);
+    Storage.bytes[grayByte] = 1;
+    const auto legacy = loadBookReaderSettingsFile("");
+    assert(!(legacy.readerSettingsOverrideMask & IMAGE_GRAYSCALE_OVERRIDE));
+    assert(legacy.readerSettings.imageGrayscale == global);
+  }
   globalSnapshot.imageGrayscale = 1;
   BookReaderSettingsData data;
   data.readerSettings.imageGrayscale = 0;

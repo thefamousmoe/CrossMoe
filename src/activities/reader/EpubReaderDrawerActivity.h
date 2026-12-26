@@ -298,6 +298,7 @@ class EpubReaderDrawerActivity final : public Activity {
   void completeAutoPageTurnSelection();
   void notifyDictionaryFontChanged();
   void toggleSetting(RowId row);
+  void saveDeviceSettings();
   void adjustActiveSlider(int delta);
   void adjustButtonSlider(int direction);
   void setActiveSliderPermille(int16_t permille);

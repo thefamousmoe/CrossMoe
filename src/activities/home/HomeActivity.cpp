@@ -825,7 +825,7 @@ void HomeActivity::onEnter() {
   carouselCoverTouchDownIndex = -1;
   carouselCoverTouchDownWasSelected = false;
   carouselMenuTouchDownIndex = -1;
-  carouselMenuIndex = 0;
+  carouselMenuIndex = -1;  // No icon highlighted until front Left/Right is pressed.
   minimalMenuOpen = false;
   minimalSuppressInitialFrontRelease = usesMinimalHomeInteraction();
   backPressSeen = false;
@@ -900,12 +900,9 @@ void HomeActivity::onEnter() {
     const auto menuItems =
         buildSelectableHomeMenuItems(hasPlugins, hasReadingStats, hasBookmarks, hasClippings, includeContinueReading);
     const int menuIndex = findMenuActionIndex(menuItems, homeActionForInitialMenuItem(initialMenuItem));
-    if (menuIndex >= 0) {
-      if (usesSwappedCarouselButtons()) {
-        carouselMenuIndex = menuIndex;
-      } else {
-        selectorIndex = getHomeMenuSelectionOffset(recentBooks) + menuIndex;
-      }
+    // With swapped buttons no icon is highlighted, even when coming back from its screen.
+    if (menuIndex >= 0 && !usesSwappedCarouselButtons()) {
+      selectorIndex = getHomeMenuSelectionOffset(recentBooks) + menuIndex;
     }
   }
 
@@ -1495,7 +1492,7 @@ void HomeActivity::showBookActionMenu(const int index) {
             RenderLock lock(*this);
             BookActions::drawToast(renderer, completed ? tr(STR_MARKED_FINISHED) : tr(STR_MARKED_UNFINISHED));
           }
-          delay(1000);
+          delay(BookActions::CONFIRM_TOAST_MS);
           reloadAfterBookAction(path);
         }
         break;
@@ -2044,7 +2041,8 @@ void HomeActivity::loop() {
         requestUpdate();
       }
       if (menuItemCount > 0 && mappedInput.wasPressed(MappedInputManager::Button::Left)) {
-        carouselMenuIndex = (carouselMenuIndex + menuItemCount - 1) % menuItemCount;
+        // <= 0 covers both wrapping from the first icon and starting with none.
+        carouselMenuIndex = carouselMenuIndex <= 0 ? menuItemCount - 1 : carouselMenuIndex - 1;
         requestUpdate();
       }
     } else if (!carouselTouchOnly) {

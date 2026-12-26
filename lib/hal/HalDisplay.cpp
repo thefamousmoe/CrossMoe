@@ -134,8 +134,8 @@ bool crossmoeDropDirectGray = false;
 }
 
 void HalDisplay::displayBuffer(HalDisplay::RefreshMode mode, bool turnOffScreen) {
-  if (directGrayScrubArmed) {
-    directGrayScrubArmed = false;
+  if (scrubNextPaintArmed) {
+    scrubNextPaintArmed = false;
     if (mode != RefreshMode::FULL_REFRESH) {
       crossmoeDropDirectGray = true;
       if (scrubNextHalfRefresh()) {
@@ -162,7 +162,7 @@ void HalDisplay::displayBuffer(HalDisplay::RefreshMode mode, bool turnOffScreen)
 
 void HalDisplay::displayWindow(uint16_t x, uint16_t y, uint16_t width, uint16_t height, bool turnOffScreen) {
   // A window cannot be updated over direct gray; paint the whole frame.
-  if (directGrayScrubArmed) return displayBuffer(RefreshMode::FAST_REFRESH, turnOffScreen);
+  if (scrubNextPaintArmed) return displayBuffer(RefreshMode::FAST_REFRESH, turnOffScreen);
   rejectPlainUiBaseline();
   HalSpiBus::Lock spiLock;
   einkDisplay.displayWindow(x, y, width, height, turnOffScreen);
@@ -207,7 +207,7 @@ bool HalDisplay::scrubNextHalfRefresh() {
 }
 
 void HalDisplay::displayBufferAsync(HalDisplay::RefreshMode mode) {
-  if (directGrayScrubArmed) return displayBuffer(mode);
+  if (scrubNextPaintArmed) return displayBuffer(mode);
   rejectPlainUiBaseline();
   if (gpio.deviceIsX3() && mode == RefreshMode::HALF_REFRESH) {
     einkDisplay.requestResync(1);
@@ -230,15 +230,18 @@ HalDisplay::GrayscaleCapabilities HalDisplay::grayscaleCapabilities(GrayscaleMod
 bool HalDisplay::supportsAsyncGrayscaleBase() const { return grayscaleCapabilities().asyncBase; }
 
 bool HalDisplay::displayGrayscaleBase(GrayscaleMode mode, RefreshMode fallback, bool turnOffScreen) {
-  directGrayScrubArmed = false;  // A new gray pass replaces whatever is on the panel.
   rejectPlainUiBaseline();
   HalSpiBus::Lock spiLock;
   if (gpio.deviceIsX3() && fallback == HALF_REFRESH) einkDisplay.requestResync(1);
-  return einkDisplay.displayGrayscaleBase(mode, convertRefreshMode(fallback), turnOffScreen);
+  const bool painted = einkDisplay.displayGrayscaleBase(mode, convertRefreshMode(fallback), turnOffScreen);
+  // A new gray pass replaces whatever is on the panel. If nothing was painted, the
+  // caller's fallback paint still gets the scrub.
+  if (painted) scrubNextPaintArmed = false;
+  return painted;
 }
 
 void HalDisplay::refreshDisplay(HalDisplay::RefreshMode mode, bool turnOffScreen) {
-  if (directGrayScrubArmed) return displayBuffer(mode, turnOffScreen);
+  if (scrubNextPaintArmed) return displayBuffer(mode, turnOffScreen);
   rejectPlainUiBaseline();
   HalSpiBus::Lock spiLock;
 
@@ -306,7 +309,10 @@ void HalDisplay::copyGrayscaleBuffers(const uint8_t* lsbBuffer, const uint8_t* m
 }
 
 void HalDisplay::displayGrayscaleBase(RefreshMode fallback, bool turnOffScreen) {
-  directGrayScrubArmed = false;
+  // This base cannot be drawn straight over direct gray without the flashing
+  // recovery, so spend the armed scrub on the frame first.
+  if (scrubNextPaintArmed && fallback == RefreshMode::FAST_REFRESH) displayBuffer(fallback);
+  scrubNextPaintArmed = false;
   rejectPlainUiBaseline();
   // X3: a HALF or FULL fallback means the caller wants a clean base (e.g. the
   // sleep cover, a full-screen swap from arbitrary prior content). Without
@@ -381,6 +387,11 @@ bool HalDisplay::displayGrayscaleBaseAsync(RefreshMode fallback) {
   displayGrayscaleBase(fallback);
   return false;
 #else
+  // The scrub has to run first, so an armed base is drawn now instead of deferred.
+  if (scrubNextPaintArmed) {
+    displayGrayscaleBase(fallback);
+    return false;
+  }
   HalSpiBus::Lock spiLock;
   return einkDisplay.displayGrayscaleBaseAsync(convertRefreshMode(fallback));
 #endif

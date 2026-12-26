@@ -52,6 +52,8 @@
 #include "AutoPageTurnInterval.h"
 #include "BookFontSystem.h"
 #include "BookSearchActivity.h"
+#include "activities/home/BookActions.h"
+#include "activities/util/KeyboardEntryActivity.h"
 #include "BookStatsActivity.h"
 #include "BookStatsTracking.h"
 #include "ClipSelectionActivity.h"
@@ -1571,6 +1573,10 @@ void applyReaderSettingsOverrides(ReaderSettingsSnapshot& target, const ReaderSe
 
 using BookReaderSettingsData = EpubReaderActivity::BookReaderSettingsData;
 
+// Per-book gray pictures chosen since CrossMoe made black and white the default. Other firmware
+// reads any non-zero value as gray, so the file format is unchanged.
+constexpr uint8_t BOOK_GRAY_CHOSEN = 2;
+
 bool readReaderSettingsSnapshot(FsFile& file, EpubReaderActivity::ReaderSettingsSnapshot& out,
                                 const bool includesWordSpacing, const bool includesIndexingMethod,
                                 const bool includesSplitScreenMargins, const bool includesLegacyReaderDarkMode) {
@@ -1724,7 +1730,12 @@ BookReaderSettingsData loadBookReaderSettingsFile(const std::string& cachePath,
     }
   }
   if (ok && version >= PRE_CHARACTER_SPACING_READER_SETTINGS_FILE_VERSION) {
-    ok = readU8(file, snapshot.imageGrayscale);
+    uint8_t savedGray = 0;
+    ok = readU8(file, savedGray);
+    snapshot.imageGrayscale = savedGray == BOOK_GRAY_CHOSEN ? 1 : 0;
+    // CrossMoe: 1 is gray saved before black and white became the default. Let the book follow
+    // the global setting instead.
+    if (savedGray == 1) overrideMask &= ~IMAGE_GRAYSCALE_OVERRIDE;
   }
   if (ok && version >= PRE_PUBLISHER_FONTS_READER_SETTINGS_FILE_VERSION) {
     ok = readU8(file, snapshot.characterSpacing) &&
@@ -1820,7 +1831,7 @@ bool saveBookReaderSettingsFile(const std::string& cachePath, const BookReaderSe
       writeExact(file, data.dictionarySdFontFamilyName, sizeof(data.dictionarySdFontFamilyName)) &&
       writeU8(file, data.dictionaryFontPointSize) &&
       writeU32(file, data.readerSettingsOverrideMask & ALL_READER_SETTING_OVERRIDES) &&
-      writeU8(file, normalizedReaderSettings.imageGrayscale ? 1 : 0) &&
+      writeU8(file, normalizedReaderSettings.imageGrayscale ? BOOK_GRAY_CHOSEN : 0) &&
       writeU8(file, std::min<uint8_t>(normalizedReaderSettings.characterSpacing,
                                       CrossPointSettings::MAX_CHARACTER_SPACING)) &&
       writeU8(file, normalizedReaderSettings.publisherFonts) &&
@@ -4851,6 +4862,13 @@ void EpubReaderActivity::openWordSelect(bool framebufferContainsPage, int initia
   }
   if (searchMode) wordSelect->setSearchMode(true);
   startActivityForResult(std::move(wordSelect), [this, searchMode](const ActivityResult& result) {
+    if (const auto* picked = std::get_if<WordResult>(&result.data);
+        searchMode && !result.isCancelled && picked && picked->word.empty()) {
+      resumeReadingPaceTimer("search_type_chosen");
+      releaseReaderSdFontCachesForLowMemory(renderer, "SRCH", "search typing");
+      openTypedSearch();
+      return;
+    }
     if (const auto* picked = std::get_if<WordResult>(&result.data); searchMode && picked && !picked->word.empty()) {
       resumeReadingPaceTimer("search_word_picked");
       releaseReaderSdFontCachesForLowMemory(renderer, "SRCH", "search word picked");
@@ -5114,7 +5132,7 @@ void EpubReaderActivity::onReaderMenuConfirm(EpubReaderMenuAction action, const 
                                  }
                                  if (statsDeleted) {
                                    drawToast(renderer, tr(STR_BOOK_STATS_DELETED));
-                                   delay(1000);
+                                   delay(BookActions::CONFIRM_TOAST_MS);
                                  } else {
                                    LOG_ERR("ERS", "Failed to delete book stats");
                                  }
@@ -5162,7 +5180,7 @@ void EpubReaderActivity::onReaderMenuConfirm(EpubReaderMenuAction action, const 
               }
             }
             if (cacheDeleted) {
-              delay(1000);
+              delay(BookActions::CONFIRM_TOAST_MS);
             } else {
               LOG_ERR("ERS", "Failed to delete book cache");
             }
@@ -5173,7 +5191,7 @@ void EpubReaderActivity::onReaderMenuConfirm(EpubReaderMenuAction action, const 
     case EpubReaderMenuAction::RESET_READING_PACE: {
       resetReadingPaceData();
       drawToast(renderer, tr(STR_READING_PACE_RESET));
-      delay(1000);
+      delay(BookActions::CONFIRM_TOAST_MS);
       requestUpdate();
       break;
     }
@@ -5223,7 +5241,7 @@ void EpubReaderActivity::onReaderMenuConfirm(EpubReaderMenuAction action, const 
           if (settingsReset) {
             ensureReaderSdFontLoaded(renderer, epub.get());
             drawToast(renderer, tr(STR_BOOK_READER_SETTINGS_RESET));
-            delay(1000);
+            delay(BookActions::CONFIRM_TOAST_MS);
           } else {
             LOG_ERR("ERS", "Failed to reset reader settings for current book");
           }
@@ -5269,7 +5287,7 @@ void EpubReaderActivity::onReaderMenuConfirm(EpubReaderMenuAction action, const 
         if (!saved) LOG_ERR("ERS", "Could not finish saving default reader settings");
         drawToast(renderer,
                   saved ? tr(STR_SAVED_AS_DEFAULT_READER_SETTINGS) : tr(STR_SAVE_DEFAULT_READER_SETTINGS_FAILED));
-        delay(1000);
+        delay(saved ? BookActions::CONFIRM_TOAST_MS : 1000);
         resumeReadingPaceTimer("promote_reader_settings_return");
         if (!saved && returnToReaderMenu)
           openReaderMenu();
@@ -6181,7 +6199,7 @@ void EpubReaderActivity::startClipSelection(const DictionaryClippingRequest* dic
         RenderLock lock(*this);
         drawToast(renderer, clippingFeedback);
       }
-      delay(1000);
+      delay(saved ? BookActions::CONFIRM_TOAST_MS : 1000);
     }
     requestUpdate();
   });
@@ -6764,6 +6782,30 @@ void EpubReaderActivity::openImageZoom() {
   });
 }
 
+void EpubReaderActivity::openTypedSearch() {
+  // Characters, not bytes: stays inside the scanner's 64-byte query limit for Latin text.
+  static constexpr size_t MAX_TYPED_SEARCH_CHARS = 48;
+  auto keyboard = makeUniqueNoThrow<KeyboardEntryActivity>(renderer, mappedInput, tr(STR_SEARCH_BOOK), "",
+                                                           MAX_TYPED_SEARCH_CHARS, InputType::Text);
+  if (!keyboard) {
+    LOG_ERR("ERS", "OOM: search keyboard");
+    drawToast(renderer, tr(STR_MEMORY_ERROR));
+    delay(1000);
+    requestUpdate();
+    return;
+  }
+  pauseReadingPaceTimer("search_typing");
+  startActivityForResult(std::move(keyboard), [this](const ActivityResult& result) {
+    resumeReadingPaceTimer("search_typing_done");
+    const auto* typed = std::get_if<KeyboardResult>(&result.data);
+    if (!result.isCancelled && typed && typed->text.find_first_not_of(' ') != std::string::npos) {
+      openBookSearch(typed->text);
+      return;
+    }
+    requestUpdate();
+  });
+}
+
 void EpubReaderActivity::openBookSearch(const std::string& text) {
   if (!epub) {
     requestUpdate();
@@ -6887,9 +6929,12 @@ void EpubReaderActivity::armJumpReturn() {
 
 void EpubReaderActivity::beforeChildResult() {
   if (imageZoomOpen) {
-    // The viewer already ran the panel's cleanup refresh, so the next page can
-    // use the normal quick refresh instead of another deep one (~0.5 s saved).
+    // The viewer cleans the panel (or, on the X3, arms one scrub for our first
+    // paint), so the next page needs no deep refresh of its own (~0.5 s saved).
     imageZoomOpen = false;
+    // Coming back from zoom counts as arriving at the page, not redrawing it, so
+    // a large picture can go straight to gray.
+    paintedPage = -1;
     if (pagesUntilFullRefresh >= 0) pagesUntilFullRefresh = SETTINGS.getRefreshFrequency();
     cleanImageBasePending = false;
   }
@@ -7021,7 +7066,7 @@ bool EpubReaderActivity::handleSearchModeInput(const bool backReleased) {
   const int target = searchSelection.selected + (next ? 1 : -1);
   if (target < 0 || target >= static_cast<int>(searchSelection.hits.size())) {
     drawToast(renderer, tr(STR_SEARCH_NO_MORE_MATCHES));
-    delay(800);
+    delay(BookActions::CONFIRM_TOAST_MS);
     requestUpdate();
     return true;
   }
@@ -7658,8 +7703,8 @@ bool EpubReaderActivity::restoreRenderModeToastRegion() {
   if (!renderModeToastRegionSaved || !renderModeToastRegionBuffer) {
     return false;
   }
-  // A black-and-white update over a direct gray page forces a full flashing
-  // refresh; redrawing the page goes straight back to gray instead.
+  // A black-and-white update over a direct gray page loses the gray or forces a full
+  // refresh; redraw the page instead, which also brings its gray back.
   if (presentedPageUsesDirectGray) {
     renderModeToastRegionSaved = false;
     renderModeToastRegionBuffer.reset();
@@ -9702,11 +9747,28 @@ bool EpubReaderActivity::renderContents(std::unique_ptr<Page> page, const int fo
     finalizeBufferComposition();
   };
   // CrossMoe: X3 picture pages can skip the black-and-white base and go straight
-  // to gray. A manual full refresh keeps the normal path.
+  // to gray. A direct pass redraws the whole screen, so it is only used on
+  // arriving at a page with a large picture. Redrawing the same page (a menu
+  // closing) and small ornaments keep the two-step path, which blinks only the
+  // pictures. A manual full refresh keeps the normal path too.
+  const bool redrawingSamePage =
+      updatePanel && paintedSpine == currentSpineIndex && paintedPage == section->currentPage;
+  if (updatePanel) {
+    paintedSpine = currentSpineIndex;
+    paintedPage = section->currentPage;
+  }
+  bool largePicture = false;
+  if (pageHasImages) {
+    int16_t x, y, width, height;
+    largePicture = page->getImageBoundingBox(x, y, width, height) &&
+                   static_cast<int32_t>(width) * height * 3 >=
+                       static_cast<int32_t>(renderer.getScreenWidth()) * renderer.getScreenHeight();
+  }
 #ifndef SIMULATOR
   const bool directPicturePage = updatePanel && needsImageGrayscale && SETTINGS.directPictureGray != 0 &&
-                                 gpio.deviceIsX3() && pagesUntilFullRefresh >= 0 &&
-                                 renderer.supportsStripGrayscale() && renderer.supportsDirectGrayscale();
+                                 largePicture && !redrawingSamePage && gpio.deviceIsX3() &&
+                                 pagesUntilFullRefresh >= 0 && renderer.supportsStripGrayscale() &&
+                                 renderer.supportsDirectGrayscale();
 #else
   constexpr bool directPicturePage = false;
 #endif
@@ -9714,15 +9776,25 @@ bool EpubReaderActivity::renderContents(std::unique_ptr<Page> page, const int fo
   // below). If that ghosts, set this true: the page turn then flashes on a blank
   // screen first and draws the new page once.
   constexpr bool CLEAN_BEFORE_PAGE_AFTER_PICTURE = false;
-  if (CLEAN_BEFORE_PAGE_AFTER_PICTURE && updatePanel && !directPicturePage && presentedPageUsesDirectGray &&
-      pagesUntilFullRefresh >= 0) {
+  if (CLEAN_BEFORE_PAGE_AFTER_PICTURE && updatePanel && !directPicturePage && !redrawingSamePage &&
+      presentedPageUsesDirectGray && pagesUntilFullRefresh >= 0) {
     renderer.clearScreen(ReaderUtils::readerBackgroundColor());
     renderer.displayBuffer(HalDisplay::FULL_REFRESH);
     // The panel is clean now, so the new page takes an ordinary update.
     pagesUntilFullRefresh = SETTINGS.getRefreshFrequency();
   }
-  // The placeholder preview is itself a black-and-white paint, so skip it too.
-  if (updatePanel && pageHasImagesNeedingDecode && !directPicturePage) {
+  // CrossMoe: with Images set to Display (B&W) the X3 draws a picture page like a
+  // text page. The picture-page sequence below blanks the picture first, which
+  // blinks. A pending cleanup (wake, manual refresh) keeps that sequence.
+#ifndef SIMULATOR
+  const bool monochromePictures =
+      gpio.deviceIsX3() && pageHasImages && !SETTINGS.imageGrayscale && !cleanImageBasePending;
+#else
+  constexpr bool monochromePictures = false;
+#endif
+  // The placeholder preview is itself a black-and-white paint, so skip it for
+  // both of those.
+  if (updatePanel && pageHasImagesNeedingDecode && !directPicturePage && !monochromePictures) {
     drawTextAndRules(needsTextGrayscale);
     page->renderImagesWithPlaceholders(renderer, fontId, orientedMarginLeft, orientedMarginTop, foregroundBlack,
                                        /*renderCachedImages=*/true, SETTINGS.imageGrayscale);
@@ -9758,7 +9830,7 @@ bool EpubReaderActivity::renderContents(std::unique_ptr<Page> page, const int fo
   }
   // Image blanking may recompose only part of the page. Defer this overlay
   // until that finishes, so its saved region contains only clean page pixels.
-  const bool deferFontDamagedToast = updatePanel && pageHasImages && !deferImageLoading;
+  const bool deferFontDamagedToast = updatePanel && pageHasImages && !deferImageLoading && !monochromePictures;
   const auto drawPageFeedback = [&](bool absolutePlane) {
     const auto drawModeFeedback = [&](const char* message) {
       if (absolutePlane)
@@ -9907,7 +9979,7 @@ bool EpubReaderActivity::renderContents(std::unique_ptr<Page> page, const int fo
       }
       LOG_DBG("ERS", "Picture page sent straight to gray");
 #ifndef SIMULATOR
-      display.armDirectGrayScrub();
+      display.armScrubNextPaint();
 #endif
       cleanImageBasePending = false;
       pagesUntilFullRefresh = 1;
@@ -9947,7 +10019,7 @@ bool EpubReaderActivity::renderContents(std::unique_ptr<Page> page, const int fo
   const bool tiledGrayscale = needsAnyGrayscale && renderer.supportsStripGrayscale();
   const bool overlapRefresh =
       tiledGrayscale && !pageHasImages && pagesUntilFullRefresh > 1 && renderer.supportsAsyncGrayscaleBase();
-  if (pageHasImages && !deferImageLoading) {
+  if (pageHasImages && !deferImageLoading && !monochromePictures) {
     // Keep the legacy blank/base sequence unless the controller can transition
     // directly to the complete image base.
     int16_t imgX, imgY, imgW, imgH;

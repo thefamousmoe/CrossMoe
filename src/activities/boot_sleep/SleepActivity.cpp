@@ -1093,7 +1093,11 @@ void SleepActivity::renderLastScreenSleepScreen() const {
     renderer.displayBuffer(HalDisplay::FULL_REFRESH);
     monochromeFrame = true;
   } else if (gpio.deviceIsX3()) {
-    renderer.displayGrayscaleBase(HalDisplay::FAST_REFRESH);
+    // CrossMoe: a gentle or single-pass update leaves old text and speckle on the
+    // sleeping screen. Run the full waveform, which drives every pixel from a
+    // white baseline. It flashes several times, once per sleep.
+    renderer.displayBuffer(HalDisplay::FULL_REFRESH, TURN_OFF_SCREEN_AFTER_SLEEP_REFRESH);
+    monochromeFrame = true;
   } else {
     renderer.displayBuffer(HalDisplay::FAST_REFRESH);
   }

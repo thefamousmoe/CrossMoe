@@ -25,6 +25,7 @@
 #include "RecentBooksStore.h"
 #include "SdCardFontSystem.h"
 #include "activities/boot_sleep/SleepCoverAssets.h"
+#include "activities/home/BookActions.h"
 #include "components/UITheme.h"
 #include "fontIds.h"
 
@@ -602,7 +603,7 @@ void TxtReaderActivity::toggleHomeButtonInReader() {
   }
   mappedInput.clearDeferredHomeGesture();
   drawToast(renderer, SETTINGS.homeButtonInReaderEnabled ? tr(STR_HOME_BUTTON_ENABLED) : tr(STR_HOME_BUTTON_DISABLED));
-  delay(1000);
+  delay(BookActions::CONFIRM_TOAST_MS);
   requestUpdate();
 }
 
@@ -614,7 +615,7 @@ void TxtReaderActivity::toggleAutoRotate() {
   }
   LOG_INF("ROT", "Auto-rotate %s by shortcut (mode %u)", enabled ? "on" : "off", SETTINGS.autoRotate);
   drawToast(renderer, enabled ? tr(STR_AUTO_ROTATE_TOGGLE_ON) : tr(STR_AUTO_ROTATE_TOGGLE_OFF));
-  delay(1000);
+  delay(BookActions::CONFIRM_TOAST_MS);
   requestUpdate();
 }
 

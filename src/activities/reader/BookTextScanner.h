@@ -50,6 +50,7 @@ class BookTextScanner final : public Print {
   void feed(uint8_t c);
   void handleTagEnd();
   void emit(uint8_t c);
+  void emitByte(uint8_t c);
   void emitBoundary();
   void flushEntity(bool terminated);
   void confirmCandidate(bool nextIsWordChar);
@@ -75,6 +76,7 @@ class BookTextScanner final : public Print {
   uint8_t entityLen = 0;
   bool lastWasSpace = true;
   bool heldC2 = false;  // first byte of a possible raw soft hyphen
+  uint8_t quoteBytes = 0;  // bytes held of a possible curly apostrophe (E2 80 98/99)
 
   // Emitted visible text, as a ring of the most recent bytes.
   uint8_t ring[RING] = {};

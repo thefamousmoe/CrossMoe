@@ -47,7 +47,7 @@ constexpr fui::ActionId ACTION_ROW = 1;
 constexpr fui::ActionId ACTION_DELETE = 3;
 constexpr fui::ActionId ACTION_CONTROL = 2;
 constexpr unsigned long LONG_PRESS_MS = 1000;
-constexpr unsigned long ACTION_FEEDBACK_MS = 1000;
+constexpr unsigned long ACTION_FEEDBACK_MS = BookActions::CONFIRM_TOAST_MS;
 constexpr int HEADER_CONTROL_SIZE = 44;
 constexpr int HEADER_CONTROL_GAP = 10;
 constexpr int FOOTER_HEIGHT = 28;
@@ -1713,7 +1713,7 @@ void LibraryActivity::showBookActionMenu(const size_t bookIndex, const bool igno
                      BookActions::drawToast(renderer, tr(STR_TRACK_READING_STATS),
                                             enabled ? tr(STR_ENABLED) : tr(STR_DISABLED));
                    }
-                   delay(1000);
+                   delay(BookActions::CONFIRM_TOAST_MS);
                    reloadAfterBookAction();
                    return;
                  }
@@ -1762,7 +1762,7 @@ void LibraryActivity::showBookActionMenu(const size_t bookIndex, const bool igno
                                     LOG_ERR("LIB", "Failed to delete book stats for: %s", book.path.c_str());
                                   } else {
                                     BookActions::drawToast(renderer, tr(STR_BOOK_STATS_DELETED));
-                                    delay(1000);
+                                    delay(BookActions::CONFIRM_TOAST_MS);
                                   }
                                 }
                                 reloadAfterBookAction();
@@ -1778,7 +1778,7 @@ void LibraryActivity::showBookActionMenu(const size_t bookIndex, const bool igno
                                     LOG_ERR("LIB", "Failed to reset reader settings for: %s", book.path.c_str());
                                   } else {
                                     BookActions::drawToast(renderer, tr(STR_BOOK_READER_SETTINGS_RESET));
-                                    delay(1000);
+                                    delay(BookActions::CONFIRM_TOAST_MS);
                                   }
                                 }
                                 reloadAfterBookAction();
@@ -1788,7 +1788,7 @@ void LibraryActivity::showBookActionMenu(const size_t bookIndex, const bool igno
                    bool completed = false;
                    if (BookActions::toggleBookCompleted(book.path, book.title, completed)) {
                      BookActions::drawToast(renderer, completed ? tr(STR_MARKED_FINISHED) : tr(STR_MARKED_UNFINISHED));
-                     delay(1000);
+                     delay(BookActions::CONFIRM_TOAST_MS);
                    }
                    reloadAfterBookAction();
                    return;

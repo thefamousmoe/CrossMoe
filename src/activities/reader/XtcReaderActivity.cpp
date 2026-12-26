@@ -34,6 +34,7 @@
 #include "XtcReaderMenuActivity.h"
 #include "XtcReaderNavigation.h"
 #include "activities/boot_sleep/SleepCoverAssets.h"
+#include "activities/home/BookActions.h"
 #include "activities/util/ConfirmationActivity.h"
 #include "components/UITheme.h"
 #include "components/themes/lyra/LyraCarouselTheme.h"
@@ -576,7 +577,7 @@ void XtcReaderActivity::toggleHomeButtonInReader() {
   }
   mappedInput.clearDeferredHomeGesture();
   drawToast(renderer, SETTINGS.homeButtonInReaderEnabled ? tr(STR_HOME_BUTTON_ENABLED) : tr(STR_HOME_BUTTON_DISABLED));
-  delay(1000);
+  delay(BookActions::CONFIRM_TOAST_MS);
   requestUpdate();
 }
 
@@ -1039,7 +1040,7 @@ void XtcReaderActivity::deleteBookStats() {
           }
           if (statsDeleted) {
             drawToast(renderer, tr(STR_BOOK_STATS_DELETED));
-            delay(1000);
+            delay(BookActions::CONFIRM_TOAST_MS);
           } else {
             LOG_ERR("XTR", "Failed to delete book stats");
           }
@@ -1065,7 +1066,7 @@ void XtcReaderActivity::deleteBookCache() {
           }
           if (cacheDeleted) {
             drawToast(renderer, tr(STR_BOOK_CACHE_DELETED));
-            delay(1000);
+            delay(BookActions::CONFIRM_TOAST_MS);
           } else {
             LOG_ERR("XTR", "Failed to delete book cache");
           }

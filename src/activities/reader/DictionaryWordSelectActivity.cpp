@@ -177,6 +177,13 @@ void DictionaryWordSelectActivity::onEnter() {
     return;
   }
   autoLookupInitialWord_ = false;
+  if (searchMode_) {
+    static constexpr StrId choices[] = {StrId::STR_SEARCH_PICK_WORD, StrId::STR_SEARCH_TYPE};
+    searchChooser_.show(StrId::STR_SEARCH_BOOK, choices, 2, 0,
+                        [this](const int index) { typeSearchChosen_ = index == 1; });
+    searchChooser_.setCancelCallback([this] { searchChooserCancelled_ = true; });
+    framebufferContainsPage_ = false;  // the page is redrawn under the chooser
+  }
   requestUpdate();
 }
 
@@ -1328,6 +1335,20 @@ void DictionaryWordSelectActivity::loop() {
     return;
   }
 
+  if (searchChooser_.handleInput(mappedInput, [this] { requestUpdate(); })) {
+    if (searchChooser_.isActive()) return;
+    searchChooser_.clear();
+    if (searchChooserCancelled_) {
+      DictUtils::cancelAndFinish(*this);
+    } else if (typeSearchChosen_) {
+      setResult(WordResult{});
+      finish();
+    } else {
+      forceFullRepaintOnNextRender();
+    }
+    return;
+  }
+
   if (controller.isActive()) {
     switch (controller.handleInput()) {
       case DictionaryLookupController::LookupEvent::FoundDefinition: {
@@ -1574,6 +1595,12 @@ void DictionaryWordSelectActivity::render(RenderLock&&) {
   page->renderText(renderer, SETTINGS.getReaderFontId(), marginLeft, marginTop, foregroundBlack);
   ReaderRuling::drawSelectionPage(renderer, *page, SETTINGS.getReaderFontId(), marginLeft, marginTop);
   page->renderImages(renderer, SETTINGS.getReaderFontId(), marginLeft, marginTop, foregroundBlack, false);
+
+  if (searchChooser_.processRender(renderer, mappedInput)) {
+    nextRenderMode_ = RenderMode::FullPage;
+    prevHighlightIdx_ = -1;
+    return;
+  }
 
   // Set up snapshot AND draw the highlight via the differential entry point with
   // prevWordIdx = -1 (no previous highlight to wipe). This both draws the highlight

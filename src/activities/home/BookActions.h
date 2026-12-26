@@ -48,6 +48,8 @@ bool isBookStatsTrackingEnabled(const std::string& fullPath);
 bool toggleBookStatsTracking(const std::string& fullPath, bool& enabled);
 bool toggleBookCompleted(const std::string& fullPath, const std::string& displayName, bool& completed);
 void drawToast(const GfxRenderer& renderer, const char* msg, const char* detail = nullptr);
+// How long a short "done" message stays up before the buttons work again. Errors stay longer.
+inline constexpr unsigned long CONFIRM_TOAST_MS = 600;
 enum class TouchscreenToggleSource { Button, FrontlightDrawer };
 // Only drawer toggles need the Picco recovery hint and longer reading time.
 void showTouchscreenToast(const GfxRenderer& renderer, bool readerContext, TouchscreenToggleSource source);

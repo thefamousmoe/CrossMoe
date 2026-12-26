@@ -83,10 +83,11 @@ class HalDisplay {
   // sleep picture is still on the panel. Returns false where it is not supported.
   bool scrubNextHalfRefresh();
 
-  // Call after a direct gray page. The next black-and-white paint, whatever draws
-  // it, becomes one scrub pass instead of the driver's flashing full recovery. A
-  // FULL request still gets the full recovery.
-  void armDirectGrayScrub() { directGrayScrubArmed = true; }
+  // Call after a direct gray page, or after an X3 wake that keeps the old page on
+  // the glass. The next black-and-white paint or gray base becomes one scrub pass
+  // (instead of the driver's flashing full recovery). A FULL request still gets the
+  // full recovery.
+  void armScrubNextPaint() { scrubNextPaintArmed = true; }
 
   // Non-blocking refresh (shadow-free): starts the panel waveform and returns
   // while the panel refreshes on its own. The framebuffer must stay untouched
@@ -166,7 +167,7 @@ class HalDisplay {
   void beginHardware();
   bool hardwareReady = false;
   bool scrubPending = false;  // One-shot, set by scrubNextHalfRefresh()
-  bool directGrayScrubArmed = false;  // One-shot, set by armDirectGrayScrub()
+  bool scrubNextPaintArmed = false;  // One-shot, set by armScrubNextPaint()
 #if defined(FREEINK_DEVICE_X4PRO) && FREEINK_DEVICE_X4PRO && !defined(SIMULATOR)
   bool lastPaintWasPlainUi = false;
   bool readerRefresh = false;

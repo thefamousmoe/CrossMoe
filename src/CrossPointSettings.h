@@ -744,7 +744,7 @@ class CrossPointSettings : public PersistableStore<CrossPointSettings> {
   uint8_t readingIdleTimeThresholdUnits = 30;
   // Image rendering mode in EPUB reader
   uint8_t imageRendering = IMAGES_DISPLAY;
-  uint8_t imageGrayscale = 1;
+  uint8_t imageGrayscale = 0;  // CrossMoe: black and white unless the reader picks gray
   // CrossMoe (X3): show EPUB picture pages in one gray pass, with no black-and-white first
   uint8_t directPictureGray = 0;
   // Long-press Confirm (menu button) quick action in reader (0 = off)

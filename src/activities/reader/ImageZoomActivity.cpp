@@ -19,6 +19,18 @@
 namespace {
 // Keep the zoomed image within sizes the decoders and the 16-bit cache header handle.
 constexpr int MAX_ZOOMED_EDGE = 6144;
+
+// CrossMoe: the X3 always zooms in black and white, whatever Images is set to.
+// Gray redraws every pixel and needs cleanup refreshes, which blink.
+bool blackAndWhiteZoom() { return gpio.deviceIsX3(); }
+
+// The same update the reading page uses: only changed pixels are driven hard.
+void showBlackAndWhiteView(GfxRenderer& renderer) {
+  if (renderer.isDisplayInverted())
+    renderer.displayBuffer(HalDisplay::FAST_REFRESH);
+  else
+    renderer.displayGrayscaleBase(HalDisplay::FAST_REFRESH);
+}
 }  // namespace
 
 ImageZoomActivity::ImageZoomActivity(GfxRenderer& renderer, MappedInputManager& mappedInput,
@@ -63,7 +75,7 @@ std::string ImageZoomActivity::cachePathFor(const int width, const int height) c
   const std::string& path = image->getImagePath();
   const size_t dot = path.rfind('.');
   char suffix[32];
-  snprintf(suffix, sizeof(suffix), "_zoom_%dx%d.pxc", width, height);
+  snprintf(suffix, sizeof(suffix), "_zoom_%dx%d%s.pxc", width, height, blackAndWhiteZoom() ? "_bw" : "");
   return (dot != std::string::npos ? path.substr(0, dot) : path) + suffix;
 }
 
@@ -148,6 +160,8 @@ void ImageZoomActivity::clearScreenBeforeLeaving() {
   // a blank frame while the viewer still owns the screen, keeps that blink off
   // the reading page drawn next.
   RenderLock lock(*this);
+  // A black-and-white view needs no cleanup: the reading page draws over it.
+  if (blackAndWhiteZoom()) return;
   const unsigned long started = millis();
   renderer.clearScreen();
   renderer.cleanupGrayscaleWithFrameBuffer();
@@ -252,7 +266,7 @@ bool ImageZoomActivity::ensureZoomCache(const int width, const int height) {
   // refresh compares against what the panel actually shows.
   GUI.drawPopup(renderer, tr(STR_LOADING));
   const unsigned long started = millis();
-  cacheReady[zoom] = image->buildZoomCache(renderer, path, width, height);
+  cacheReady[zoom] = image->buildZoomCache(renderer, path, width, height, !blackAndWhiteZoom());
   cacheFailed[zoom] = !cacheReady[zoom];
   LOG_INF("ZOOM", "%dx copy %s in %lu ms (%dx%d)", zoom, cacheReady[zoom] ? "built" : "FAILED", millis() - started,
           width, height);
@@ -353,6 +367,15 @@ void ImageZoomActivity::render(RenderLock&&) {
     if (cached) {
       const std::string& path = cachePaths[zoom];
       const unsigned long started = millis();
+      if (blackAndWhiteZoom()) {
+        renderer.clearScreen();
+        if (ImageBlock::renderZoomCache(renderer, path, x, y, w, h, /*grayscale=*/false)) {
+          drawChrome(true);
+          showBlackAndWhiteView(renderer);
+          LOG_INF("ZOOM", "%dx black-and-white view at %d,%d drawn in %lu ms", zoom, panX, panY, millis() - started);
+          return;
+        }
+      }
       // A clean (HALF) base on every new view: the X3's gentle differential
       // base otherwise lets the previous view show through.
       const bool shown = renderImageViewerGrayscale(
@@ -378,6 +401,7 @@ void ImageZoomActivity::render(RenderLock&&) {
     renderer.drawCenteredText(UI_10_FONT_ID, screenH / 2, tr(STR_IMAGE_ZOOM_FAILED));
   }
   drawChrome(ok);
+  if (blackAndWhiteZoom()) return showBlackAndWhiteView(renderer);
   renderer.cleanupGrayscaleWithFrameBuffer();
   renderer.displayBuffer(HalDisplay::HALF_REFRESH);
 }

@@ -122,7 +122,7 @@ bool handleBookAction(Activity& owner, GfxRenderer& renderer, MappedInputManager
           drawToast(renderer, tr(STR_TRACK_READING_STATS), enabled ? tr(STR_ENABLED) : tr(STR_DISABLED));
         }
       }
-      delay(1000);
+      delay(CONFIRM_TOAST_MS);
       onChanged();
       return true;
     }
@@ -194,7 +194,7 @@ bool handleBookAction(Activity& owner, GfxRenderer& renderer, MappedInputManager
                                      RenderLock lock;
                                      drawToast(renderer, I18N.get(success));
                                    }
-                                   delay(1000);
+                                   delay(CONFIRM_TOAST_MS);
                                  } else {
                                    LOG_ERR("BookActions", "%s failed for: %s", I18N.get(label), fullPath.c_str());
                                  }

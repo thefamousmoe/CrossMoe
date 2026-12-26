@@ -96,7 +96,17 @@ void appendUtf8(std::string& out, uint32_t codepoint) {
 
 bool BookTextScanner::setQuery(const std::string& raw) {
   query.clear();
-  for (const char ch : raw) query += static_cast<char>(foldAscii(static_cast<uint8_t>(ch)));
+  for (size_t i = 0; i < raw.size(); ++i) {
+    // The book side folds curly apostrophes and runs of spaces, so the query must too.
+    if (i + 2 < raw.size() && raw.compare(i, 2, "\xE2\x80") == 0 &&
+        (static_cast<uint8_t>(raw[i + 2]) == 0x98 || static_cast<uint8_t>(raw[i + 2]) == 0x99)) {
+      query += '\'';
+      i += 2;
+      continue;
+    }
+    if (raw[i] == ' ' && !query.empty() && query.back() == ' ') continue;
+    query += static_cast<char>(foldAscii(static_cast<uint8_t>(raw[i])));
+  }
   // Trim surrounding whitespace.
   while (!query.empty() && query.back() == ' ') query.pop_back();
   while (!query.empty() && query.front() == ' ') query.erase(query.begin());
@@ -128,6 +138,7 @@ void BookTextScanner::beginChapter(const uint16_t spineIndex) {
   lastWasSpace = true;
   emitted = 0;
   blockStart = 0;
+  quoteBytes = 0;
   matched = 0;
   candidate = false;
   pendingCount = 0;
@@ -299,7 +310,35 @@ void BookTextScanner::emitBoundary() {
   blockStart = emitted;
 }
 
-void BookTextScanner::emit(uint8_t c) {
+// Turns curly apostrophes into ' so that a typed "don't" finds the book's "don’t".
+void BookTextScanner::emit(const uint8_t c) {
+  if (quoteBytes == 0) {
+    if (c == 0xE2) {
+      quoteBytes = 1;
+      return;
+    }
+  } else if (quoteBytes == 1) {
+    if (c == 0x80) {
+      quoteBytes = 2;
+      return;
+    }
+    quoteBytes = 0;
+    emitByte(0xE2);
+    emit(c);
+    return;
+  } else {
+    quoteBytes = 0;
+    if (c == 0x98 || c == 0x99) {
+      emitByte('\'');
+      return;
+    }
+    emitByte(0xE2);
+    emitByte(0x80);
+  }
+  emitByte(c);
+}
+
+void BookTextScanner::emitByte(uint8_t c) {
   if (c == '\n' || c == '\r' || c == '\t') c = ' ';
   if (c == ' ') {
     if (lastWasSpace) return;
