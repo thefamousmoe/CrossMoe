@@ -1,32 +1,21 @@
 # CrossMoe
 
-> **A personal fork of [CrossInk](https://github.com/uxjulia/CrossInk)**, which is itself a fork of [CrossPoint Reader](https://github.com/crosspoint-reader/crosspoint-reader). CrossMoe keeps everything CrossInk v2.0.0 does and adds a few features I wanted for reading fantasy books on my Xteink X3.
+> **A personal fork of [CrossInk](https://github.com/uxjulia/CrossInk)**, which is itself a fork of [CrossPoint Reader](https://github.com/crosspoint-reader/crosspoint-reader). CrossMoe keeps everything CrossInk v2.1.0 does and adds a few features I wanted for reading fantasy books on my Xteink X3.
 
-### Release candidate: 1.3.0-rc.1
+### New in 1.3.0
 
-[CrossMoe 1.3.0-rc.1](../../releases/tag/v1.3.0-rc.1) is ready to try. It moves CrossMoe to [CrossInk 2.1.0](https://github.com/uxjulia/CrossInk/releases/tag/v2.1.0) and adds:
+[CrossMoe 1.3.0](../../releases/tag/v1.3.0) moves CrossMoe to [CrossInk 2.1.0](https://github.com/uxjulia/CrossInk/releases/tag/v2.1.0) and adds:
 
+- **Type your own search** in Search Book, as well as picking a word on the page.
 - **Bookmark options:** hold Select on a bookmark to Rename, Move, Delete or Sort.
 - **Bookmarks in your web browser:** `crosspoint.local/bookmarks` does the same, with a page preview.
-- **Pictures Straight to Gray** (X3): pictures appear in gray at once, without showing black first.
+- **Black and white pictures by default**, so page turns and menus over them no longer blink.
+- Dark Mode, Refresh Frequency and Sunlight Fading Fix on the reader menu.
 - Its own logo, and fixes for a bookmark opening one page early and for slow sleep from Home.
 
 <img src="https://raw.githubusercontent.com/thefamousmoe/CrossMoe/1a788e96a398d90b01802fc0d29df226cbb30ef2/docs/crossmoe/images/bookmark-options.png" width="200" alt="Bookmark options on the reader"> <img src="https://raw.githubusercontent.com/thefamousmoe/CrossMoe/1a788e96a398d90b01802fc0d29df226cbb30ef2/docs/crossmoe/images/web-preview.png" width="330" alt="Web Bookmarks page with a page preview">
 
-It is a pre-release, so **Check for Updates** does not offer it. **1.2.2 is still the stable download**, and the rest of this page describes it. See the [changelog with pictures](../../blob/release/zoom-search/docs/crossmoe/changelog.md) for everything CrossMoe adds.
-
-### New since 1.2.0
-
-[CrossMoe 1.2.2](../../releases/tag/v1.2.2) includes everything below (1.2.1 was never released on its own).
-
-- **Swap Side and Front Buttons** for the Lyra Carousel home screen.
-- **Hold Back** to jump straight back to the page you were reading.
-- **Shorter Power hold:** 0.3 seconds instead of 0.4, including to wake the reader.
-- **Bookmarks show your place in the whole book** instead of in the chapter.
-- **Smoother Zoom Image:** smaller steps at closer zoom, and no extra flash when you leave.
-- **Fixed:** saving Settings on the crosspoint.local web page no longer reboots the reader, and pressing Back while Search Book or a jump is still loading no longer drops you on Home.
-
-The full history is in the [changelog](../../blob/release/zoom-search/CHANGELOG.md).
+See the [changelog with pictures](../../blob/release/zoom-search/docs/crossmoe/changelog.md), or the [full changelog](../../blob/release/zoom-search/CHANGELOG.md).
 
 ### Supported devices
 
@@ -45,14 +34,14 @@ Opens the biggest picture on the current page at 2x zoom, so you can actually re
 - **Back** zooms out one level at a time. From 2x it returns to the book.
 - **Left/Right** (front buttons) and **Up/Down** (side buttons) move around the zoomed picture, in portrait or landscape.
 - While zoomed in, button hints show what each button does: Out, In, Left and Right on the front, Up and Down beside the side buttons.
-- The first time you open a zoom level you'll see **Loading** for a few seconds while the picture is saved in gray to the book's cache on the SD card. Moving around that level is then quick, and opening the same picture again skips the wait. The copies are removed with the book or its cache.
+- The first time you open a zoom level you'll see **Loading** for a few seconds while the picture is saved to the book's cache on the SD card. Moving around that level is then quick, and opening the same picture again skips the wait. The copies are removed with the book or its cache.
 - Works with JPEG and PNG pictures, including in Adobe DRM (Libby) books.
 
 ### Search Book
 
 Finds every place a name or phrase appears in the book, a bit like Kindle's X-Ray.
 
-1. Start **Search Book**. The word picker opens on the current page.
+1. Start **Search Book**, then choose to pick a word on the page or to type a word or phrase.
 2. Pick a word, or hold **Confirm** to select a phrase.
 3. A progress bar shows while the book is searched. **Back** cancels.
 4. The results list shows each passage over up to two lines, so the word and a few words on either side always show. Choose one, and the reader opens the page that shows it, whatever your font and size settings, and draws a box around the word.
@@ -85,7 +74,7 @@ To switch it off and on quickly (for example, reading lying down), add **Auto-Ro
 
 ### Bookmarks in one press
 
-Add **View Bookmarks** to Quick Actions or a button to open the book's bookmark list from the page. Each bookmark shows how far into the whole book it is.
+Add **View Bookmarks** to Quick Actions or a button to open the book's bookmark list from the page. Each bookmark shows how far into the whole book it is. Hold **Select** on one to Rename, Move, Delete or Sort, or do the same from your browser at `crosspoint.local/bookmarks`.
 
 ### Sync on Sleep
 
