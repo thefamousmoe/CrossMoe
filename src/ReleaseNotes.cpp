@@ -4,20 +4,12 @@
 
 #include <cstring>
 
-namespace {
-constexpr StrId CHARGING_PATH[] = {StrId::STR_SETTINGS_TITLE, StrId::STR_CAT_SYSTEM, StrId::STR_PREPARE_BOOKS_CHARGING};
-constexpr StrId SYNC_PATH[] = {StrId::STR_SETTINGS_TITLE, StrId::STR_CAT_SYSTEM, StrId::STR_SYNC_SERVER,
-                               StrId::STR_SYNC_ON_SLEEP};
-static_assert(sizeof(CHARGING_PATH) / sizeof(StrId) <= RELEASE_NOTES_MAX_PATH);
-static_assert(sizeof(SYNC_PATH) / sizeof(StrId) <= RELEASE_NOTES_MAX_PATH);
-}  // namespace
-
+// CrossMoe's own changes. These strings are English only.
 const ReleaseNoteItem RELEASE_NOTES[] = {
-    {StrId::STR_NOTES_2_1_0_CHARGING_TITLE, StrId::STR_NOTES_2_1_0_CHARGING_BODY, CHARGING_PATH,
-     sizeof(CHARGING_PATH) / sizeof(StrId), nullptr},
-    {StrId::STR_NOTES_2_1_0_SYNC_TITLE, StrId::STR_NOTES_2_1_0_SYNC_BODY, SYNC_PATH, sizeof(SYNC_PATH) / sizeof(StrId),
-     nullptr},
-    {StrId::STR_NOTES_2_1_0_INDIC_TITLE, StrId::STR_NOTES_2_1_0_INDIC_BODY, nullptr, 0, nullptr},
+    {StrId::STR_NOTES_MOE_SEARCH_TITLE, StrId::STR_NOTES_MOE_SEARCH_BODY, nullptr, 0, nullptr},
+    {StrId::STR_NOTES_MOE_BOOKMARKS_TITLE, StrId::STR_NOTES_MOE_BOOKMARKS_BODY, nullptr, 0, nullptr},
+    {StrId::STR_NOTES_MOE_PICTURES_TITLE, StrId::STR_NOTES_MOE_PICTURES_BODY, nullptr, 0, nullptr},
+    {StrId::STR_NOTES_MOE_MENU_TITLE, StrId::STR_NOTES_MOE_MENU_BODY, nullptr, 0, nullptr},
     {StrId::STR_RELEASE_NOTES_FULL_CHANGELOG, StrId::_COUNT, nullptr, 0, RELEASE_NOTES_CHANGELOG_URL},
 };
 const size_t RELEASE_NOTES_COUNT = sizeof(RELEASE_NOTES) / sizeof(RELEASE_NOTES[0]);
