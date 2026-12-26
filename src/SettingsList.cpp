@@ -36,6 +36,12 @@ void forEachBaseSetting(SettingVisitor visitor, void* context) {
                               CrossPointSettings::REFRESH_30, CrossPointSettings::REFRESH_NEVER}));
   add(SettingInfo::Toggle(StrId::STR_READER_DARK_MODE, &CrossPointSettings::screenInverted, "screenInverted",
                           StrId::STR_CAT_DISPLAY));
+  add(SettingInfo::Toggle(StrId::STR_DARK_MODE_SCHEDULE, &CrossPointSettings::darkModeScheduleEnabled,
+                          "darkModeScheduleEnabled", StrId::STR_CAT_DISPLAY));
+  add(SettingInfo::Value(StrId::STR_DARK_MODE_ON_AT, &CrossPointSettings::darkModeOnSlot,
+                         {0, DarkModeSchedule::kSlotCount - 1, 1}, "darkModeOnSlot", StrId::STR_CAT_DISPLAY));
+  add(SettingInfo::Value(StrId::STR_DARK_MODE_OFF_AT, &CrossPointSettings::darkModeOffSlot,
+                         {0, DarkModeSchedule::kSlotCount - 1, 1}, "darkModeOffSlot", StrId::STR_CAT_DISPLAY));
   add(SettingInfo::Enum(StrId::STR_UI_THEME, &CrossPointSettings::uiTheme,
                         {StrId::STR_THEME_CLASSIC, StrId::STR_THEME_MINIMAL, StrId::STR_THEME_DASHBOARD,
                          StrId::STR_THEME_LYRA, StrId::STR_THEME_LYRA_EXTENDED, StrId::STR_THEME_LYRA_CAROUSEL,
@@ -47,6 +53,8 @@ void forEachBaseSetting(SettingVisitor visitor, void* context) {
                               CrossPointSettings::UI_THEME::ROUNDEDRAFF, CrossPointSettings::UI_THEME::COVER_GRID}));
   add(SettingInfo::Toggle(StrId::STR_SWAP_LIBRARY_FILE_BROWSER, &CrossPointSettings::swapLibraryFileBrowser,
                           "swapLibraryFileBrowser", StrId::STR_CAT_DISPLAY));
+  add(SettingInfo::Toggle(StrId::STR_CAROUSEL_SWAP_BUTTONS, &CrossPointSettings::carouselSwapButtons,
+                          "carouselSwapButtons", StrId::STR_CAT_DISPLAY));
   add(SettingInfo::Enum(StrId::STR_UI_SCALE, &CrossPointSettings::uiScale, {StrId::STR_SMALL, StrId::STR_LARGE},
                         "uiScale", StrId::STR_CAT_DISPLAY)
           .withEnumRawValues({CrossPointSettings::UI_SCALE_SMALL, CrossPointSettings::UI_SCALE_LARGE}));
@@ -93,6 +101,17 @@ void forEachBaseSetting(SettingVisitor visitor, void* context) {
           "orientation", StrId::STR_CAT_READER)
           .withEnumRawValues({CrossPointSettings::PORTRAIT, CrossPointSettings::LANDSCAPE_CW,
                               CrossPointSettings::LANDSCAPE_CCW, CrossPointSettings::INVERTED}));
+  // Listed even without a motion sensor so saved preferences survive; hidden in the UI there.
+  add(SettingInfo::Enum(StrId::STR_AUTO_ROTATE, &CrossPointSettings::autoRotate,
+                        {StrId::STR_OFF, StrId::STR_AUTO_ROTATE_FLIP_ONLY, StrId::STR_AUTO_ROTATE_SIDEWAYS,
+                         StrId::STR_AUTO_ROTATE_ALL},
+                        "autoRotate", StrId::STR_CAT_READER)
+          .withEnumRawValues({CrossPointSettings::AUTO_ROTATE_OFF, CrossPointSettings::AUTO_ROTATE_FLIP_ONLY,
+                              CrossPointSettings::AUTO_ROTATE_SIDEWAYS, CrossPointSettings::AUTO_ROTATE_ALL}));
+  add(SettingInfo::Enum(
+      StrId::STR_ROTATION_DELAY, &CrossPointSettings::autoRotateDelay,
+      {StrId::STR_ROTATION_DELAY_SHORT, StrId::STR_SENSITIVITY_NORMAL, StrId::STR_ROTATION_DELAY_LONG},
+      "autoRotateDelay", StrId::STR_CAT_READER));
   add(SettingInfo::Submenu(StrId::STR_SCREEN_MARGIN, SettingAction::ScreenMargin));
   add(SettingInfo::Value(StrId::STR_TOP_BOTTOM, &CrossPointSettings::screenMarginVertical,
                          {CrossPointSettings::MIN_SCREEN_MARGIN, CrossPointSettings::MAX_SCREEN_MARGIN,
@@ -299,6 +318,8 @@ void forEachBaseSetting(SettingVisitor visitor, void* context) {
 #endif
 
   // --- System ---
+  add(SettingInfo::Toggle(StrId::STR_BATTERY_LOGGING, &CrossPointSettings::batteryLogging, "batteryLogging",
+                          StrId::STR_CAT_SYSTEM));
   add(SettingInfo::Enum(StrId::STR_WIFI_TRANSMIT_POWER, &CrossPointSettings::wifiTransmitPower,
                         {StrId::STR_DEFAULT_VALUE, StrId::STR_WIFI_TX_POWER_15, StrId::STR_WIFI_TX_POWER_8_5,
                          StrId::STR_WIFI_TX_POWER_5, StrId::STR_WIFI_TX_POWER_2},
@@ -311,6 +332,8 @@ void forEachBaseSetting(SettingVisitor visitor, void* context) {
       StrId::STR_TIME_TO_SLEEP, &CrossPointSettings::sleepTimeoutMinutes,
       {CrossPointSettings::MIN_SLEEP_TIMEOUT_MINUTES, CrossPointSettings::MAX_SLEEP_TIMEOUT_MINUTES, 1},
       "sleepTimeoutMinutes", StrId::STR_CAT_SYSTEM));
+  add(SettingInfo::Toggle(StrId::STR_STAY_AWAKE_PLUGGED_IN, &CrossPointSettings::stayAwakeWhenPlugged,
+                          "stayAwakeWhenPlugged", StrId::STR_CAT_SYSTEM));
   add(SettingInfo::Toggle(StrId::STR_CUSTOM_BOOTSCREEN, &CrossPointSettings::customBootscreenEnabled,
                           "customBootscreenEnabled", StrId::STR_CAT_SYSTEM));
   add(SettingInfo::Toggle(StrId::STR_SHOW_HIDDEN_FILES, &CrossPointSettings::showHiddenFiles, "showHiddenFiles",

@@ -154,5 +154,7 @@ try:
         '$BUILD_DIR/${PROGNAME}.bin',
         rename_firmware,
     )
+    # A .bin restored from build_cache_dir would skip the copy above.
+    env.NoCache('$BUILD_DIR/${PROGNAME}.bin')             # noqa: F821  # type: ignore[name-defined]
 except NameError:
     print('rename_firmware.py: must be run via PlatformIO', file=sys.stderr)

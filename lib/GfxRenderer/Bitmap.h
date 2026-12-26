@@ -71,8 +71,16 @@ class Bitmap {
   BmpReaderError parseHeaders();
   BmpReaderError readNextRow(uint8_t* data, uint8_t* rowBuffer) const;
   BmpReaderError rewindToData() const;
+  // Caller-owned block for reading rows in file order with fewer, sector-aligned SD reads.
+  struct ReadWindow {
+    uint8_t* data = nullptr;
+    size_t capacity = 0;
+    uint32_t start = 0;  // File offset of data[0]
+    size_t length = 0;
+  };
   // Unprocessed luminance of display-order row y (0 = top), without changing dither state.
-  BmpReaderError readRowGray(int y, uint8_t* gray, uint8_t* rowBuffer) const;
+  // A missing or too-small window reads the row straight into rowBuffer.
+  BmpReaderError readRowGray(int y, uint8_t* gray, uint8_t* rowBuffer, ReadWindow* window = nullptr) const;
   bool hasNativePalette() const { return nativePalette; }
   // Downsample high-color images before error diffusion. This is intentionally
   // limited to smaller output dimensions; the renderer still handles upscale.
@@ -91,6 +99,7 @@ class Bitmap {
   static uint32_t readLE32(HalFile& f);
   uint8_t pixelLuminance(const uint8_t* row, int x) const;
   BmpReaderError readAveragedRow(uint8_t* rowBuffer) const;
+  bool fillWindow(ReadWindow& window, uint32_t offset, size_t count) const;
 
   HalFile& file;
   bool dithering = false;

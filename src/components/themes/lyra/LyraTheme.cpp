@@ -43,6 +43,7 @@ int mainMenuIconYOffset(const UIIcon icon) {
       return -6;
     case UIIcon::Folder:
       return -4;
+    case UIIcon::BookmarkIcon:
     case UIIcon::Recent:
       return -3;
     case UIIcon::Transfer:
@@ -91,6 +92,8 @@ const freeink::Icon* LyraTheme::iconForName(UIIcon icon, uint32_t size) {
         return &icon_folder_32;
       case UIIcon::Book:
         return &icon_book_marked_32;
+      case UIIcon::BookmarkIcon:
+        return &icon_bookmark_32;
       case UIIcon::Recent:
         return &icon_history_32;
       case UIIcon::Settings:
@@ -373,7 +376,7 @@ void LyraTheme::drawListWithMetrics(const GfxRenderer& renderer, Rect rect, int 
 }
 
 void LyraTheme::drawButtonHints(GfxRenderer& renderer, const char* btn1, const char* btn2, const char* btn3,
-                                const char* btn4, const bool allowInvertedText) const {
+                                const char* btn4, const bool allowInvertedText, const char* trailingCaption) const {
   if (gpio.hasTouch()) return;
 
   const GfxRenderer::Orientation orig_orientation = renderer.getOrientation();
@@ -410,6 +413,12 @@ void LyraTheme::drawButtonHints(GfxRenderer& renderer, const char* btn1, const c
       renderer.drawRoundedRect(x, smallButtonY, buttonWidth, smallButtonHeight, 1, cornerRadius, true, true, false,
                                false, true);
     }
+  }
+
+  if (trailingCaption != nullptr && labels[3] != nullptr && labels[3][0] != '\0') {
+    drawHintsCaption(renderer, trailingCaption,
+                     UITheme::getHintSafeX(renderer, buttonPositions[3], buttonWidth) + buttonWidth,
+                     pageHeight - buttonY, buttonHeight);
   }
 
   renderer.setOrientation(invertText ? GfxRenderer::Orientation::PortraitInverted : GfxRenderer::Orientation::Portrait);
@@ -680,28 +689,11 @@ void LyraTheme::drawButtonMenu(GfxRenderer& renderer, Rect rect, int buttonCount
     const int textY = tileRect.y + (menuMetrics.menuRowHeight - lineHeight) / 2;
 
     if (rowIcon != nullptr) {
-      UIIcon icon = rowIcon(i);
-      if (icon == UIIcon::BookmarkIcon) {
-        // Draw a small bookmark ribbon icon to match the status bar ribbon.
-        const int ribbonWidth = 16;
-        const int ribbonHeight = 22;
-        const int notchSize = 6;
-        // Center the ribbon horizontally within the mainMenuIconSize box
-        const int iconX = textX + (mainMenuIconSize - ribbonWidth) / 2;
-        const int iconY = textY + 4;
-        const int centerX = iconX + ribbonWidth / 2;
-
-        const int polyX[5] = {iconX, iconX + ribbonWidth, iconX + ribbonWidth, centerX, iconX};
-        const int polyY[5] = {iconY, iconY, iconY + ribbonHeight, iconY + ribbonHeight - notchSize,
-                              iconY + ribbonHeight};
-        renderer.fillPolygon(polyX, polyY, 5, true);
+      const UIIcon icon = rowIcon(i);
+      const freeink::Icon* iconBitmap = iconForName(icon, mainMenuIconSize);
+      if (iconBitmap != nullptr) {
+        drawLucideIcon(renderer, *iconBitmap, textX, textY + 3 + mainMenuIconYOffset(icon));
         textX += mainMenuIconSize + hPaddingInSelection + 2;
-      } else {
-        const freeink::Icon* iconBitmap = iconForName(icon, mainMenuIconSize);
-        if (iconBitmap != nullptr) {
-          drawLucideIcon(renderer, *iconBitmap, textX, textY + 3 + mainMenuIconYOffset(icon));
-          textX += mainMenuIconSize + hPaddingInSelection + 2;
-        }
       }
     }
 

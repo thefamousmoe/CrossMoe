@@ -90,8 +90,8 @@ struct FileOps {
   bool (*close)(void*);
 };
 enum class Result : uint8_t { Saved, SavedBackupRetained, Failed, RecoveryRequired, OutOfMemory };
-constexpr const char* Path = "/crossink-support.json";
-constexpr const char* TempPath = "/crossink-support.json.tmp";
-constexpr const char* BackupPath = "/crossink-support.json.bak";
+constexpr const char* Path = "/crossmoe-support.json";
+constexpr const char* TempPath = "/crossmoe-support.json.tmp";
+constexpr const char* BackupPath = "/crossmoe-support.json.bak";
 Result exportAtomically(const FileOps& ops, Writer& writer, const Snapshot& data);
 }  // namespace SupportInfo

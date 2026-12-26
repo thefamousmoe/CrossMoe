@@ -63,14 +63,18 @@ inline constexpr std::array<StrId, CrossPointSettings::QUICK_ACTION_SLOT_ACTION_
 
 // Shared display order for shortcut pickers. The values remain the persisted
 // SHORT_PWRBTN IDs; only their presentation order is centralized here.
-inline constexpr std::array<CrossPointSettings::SHORT_PWRBTN, 36> shortcutActionOrder = {
+inline constexpr std::array<CrossPointSettings::SHORT_PWRBTN, 40> shortcutActionOrder = {
     CrossPointSettings::IGNORE,
     CrossPointSettings::SLEEP,
     CrossPointSettings::PAGE_TURN,
     CrossPointSettings::PREVIOUS_PAGE,
     CrossPointSettings::SELECT_CHAPTER,
     CrossPointSettings::ROTATE_FLIP,
+    CrossPointSettings::TOGGLE_AUTO_ROTATE,
+    CrossPointSettings::ZOOM_IMAGE,
+    CrossPointSettings::SEARCH_BOOK,
     CrossPointSettings::TOGGLE_BOOKMARK,
+    CrossPointSettings::VIEW_BOOKMARKS,
     CrossPointSettings::READING_STATS,
     CrossPointSettings::MARK_FINISHED,
     CrossPointSettings::FORCE_REFRESH,
@@ -108,8 +112,11 @@ inline bool isActionAvailable(const uint8_t action) {
   if (action == CrossPointSettings::READING_STATS && !SETTINGS.shouldTrackReadingStats()) return false;
   if (action == CrossPointSettings::PREVIOUS_PAGE || action == CrossPointSettings::NEARBY_POSITION_SYNC ||
       action == CrossPointSettings::LIBRARY || action == CrossPointSettings::SELECT_CHAPTER ||
-      action == CrossPointSettings::ROTATE_FLIP)
+      action == CrossPointSettings::ROTATE_FLIP || action == CrossPointSettings::ZOOM_IMAGE ||
+      action == CrossPointSettings::SEARCH_BOOK || action == CrossPointSettings::VIEW_BOOKMARKS)
     return true;
+  // Needs the motion sensor (X3); hidden on devices without one.
+  if (action == CrossPointSettings::TOGGLE_AUTO_ROTATE) return supportsTiltPageTurn();
   if (action == CrossPointSettings::QUICK_ACTIONS || action == CrossPointSettings::QUICK_LOCK) return true;
   if (action == CrossPointSettings::TOGGLE_FRONTLIGHT) return Frontlight.present();
   if (action == CrossPointSettings::TOGGLE_TOUCHSCREEN || action == CrossPointSettings::TOGGLE_PAGE_TURN_GESTURES)
@@ -144,6 +151,10 @@ inline StrId actionLabel(const uint8_t action) {
   if (action == CrossPointSettings::BACK_HOME) return StrId::STR_BACK_HOME;
   if (action == CrossPointSettings::SELECT_CHAPTER) return StrId::STR_SELECT_CHAPTER;
   if (action == CrossPointSettings::ROTATE_FLIP) return StrId::STR_ROTATE_FLIP;
+  if (action == CrossPointSettings::ZOOM_IMAGE) return StrId::STR_ZOOM_IMAGE;
+  if (action == CrossPointSettings::SEARCH_BOOK) return StrId::STR_SEARCH_BOOK;
+  if (action == CrossPointSettings::TOGGLE_AUTO_ROTATE) return StrId::STR_AUTO_ROTATE;
+  if (action == CrossPointSettings::VIEW_BOOKMARKS) return StrId::STR_VIEW_BOOKMARKS;
   return StrId::STR_HOME_BUTTON_LOCK;
 }
 

@@ -13,6 +13,40 @@
 
 namespace {
 
+// One SD block each way while converting. Row-sized reads and writes share SdFat's single sector
+// cache, so each one forced the other file's sector to be saved and loaded again.
+constexpr size_t IO_BLOCK_BYTES = 4096;
+
+// Gathers small writes into whole blocks. Writes straight through if the block cannot be allocated.
+class BlockWriter final : public Print {
+ public:
+  explicit BlockWriter(Print& out) : out(out), block(makeUniqueNoThrow<uint8_t[]>(IO_BLOCK_BYTES)) {
+    if (!block) LOG_ERR("BMP", "OOM: write block, converting without it");
+  }
+  size_t write(const uint8_t value) override { return write(&value, 1); }
+  size_t write(const uint8_t* data, const size_t count) override {
+    if (!block) return out.write(data, count);
+    for (size_t done = 0; done < count;) {
+      const size_t chunk = std::min(count - done, IO_BLOCK_BYTES - used);
+      memcpy(block.get() + used, data + done, chunk);
+      used += chunk;
+      done += chunk;
+      if (used == IO_BLOCK_BYTES && !drain()) return 0;
+    }
+    return count;
+  }
+  bool drain() {
+    const size_t pending = used;
+    used = 0;
+    return pending == 0 || out.write(block.get(), pending) == pending;
+  }
+
+ private:
+  Print& out;
+  std::unique_ptr<uint8_t[]> block;
+  size_t used = 0;
+};
+
 bool writeLE(Print& out, const uint32_t value, const int bytes) {
   for (int i = 0; i < bytes; ++i) {
     if (out.write(static_cast<uint8_t>(value >> (8 * i))) != 1) return false;
@@ -101,9 +135,14 @@ bool BmpToBmpConverter::bmpFileToBmpStream(HalFile& bmpFile, Print& bmpOut, cons
     return false;
   }
 
+  auto readBlock = makeUniqueNoThrow<uint8_t[]>(IO_BLOCK_BYTES);
+  if (!readBlock) LOG_ERR("BMP", "OOM: read block, converting without it");
+  Bitmap::ReadWindow window{readBlock.get(), readBlock ? IO_BLOCK_BYTES : 0};
+  BlockWriter out(bmpOut);
+
   // Emit rows in source file order so SD reads stay sequential.
   const bool topDown = src.isTopDown();
-  if (!writeBmpHeader(bmpOut, dstW, dstH, topDown, bits, outRowBytes)) {
+  if (!writeBmpHeader(out, dstW, dstH, topDown, bits, outRowBytes)) {
     LOG_ERR("BMP", "Failed to write BMP header");
     return false;
   }
@@ -115,7 +154,7 @@ bool BmpToBmpConverter::bmpFileToBmpStream(HalFile& bmpFile, Print& bmpOut, cons
     if (loaded[0] == y) return rows[0];
     if (loaded[1] == y) return rows[1];
     const int slot = loaded[0] == keep ? 1 : 0;
-    if (src.readRowGray(layout.sourceY + y, rows[slot], raw.get()) != BmpReaderError::Ok) {
+    if (src.readRowGray(layout.sourceY + y, rows[slot], raw.get(), &window) != BmpReaderError::Ok) {
       LOG_ERR("BMP", "Failed to read source row %d", y);
       return nullptr;
     }
@@ -150,9 +189,15 @@ bool BmpToBmpConverter::bmpFileToBmpStream(HalFile& bmpFile, Print& bmpOut, cons
       for (int k = y0; k < y1; ++k) {
         const uint8_t* row0 = rowFor(topDown ? k : y0 + y1 - 1 - k, -1);
         if (!row0) return false;
+        // Not upscaling, so every box holds at least one pixel and starts where the last one ended.
+        int x1 = 0;
         for (int outX = 0; outX < dstW; ++outX) {
-          const int x0 = outX * srcW / dstW;
-          const int x1 = std::max(x0 + 1, (outX + 1) * srcW / dstW);
+          const int x0 = x1;
+          x1 = (outX + 1) * srcW / dstW;
+          if (x1 - x0 == 1) {
+            accum[outX] += row0[layout.sourceX + x0];
+            continue;
+          }
           uint32_t sum = 0;
           for (int x = x0; x < x1; ++x) sum += row0[layout.sourceX + x];
           accum[outX] += sum / (x1 - x0);
@@ -176,11 +221,15 @@ bool BmpToBmpConverter::bmpFileToBmpStream(HalFile& bmpFile, Print& bmpOut, cons
     else if (dither2)
       dither2->nextRow();
 
-    if (bmpOut.write(outRow.get(), outRowBytes) != outRowBytes) {
+    if (out.write(outRow.get(), outRowBytes) != outRowBytes) {
       LOG_ERR("BMP", "Short BMP row write");
       return false;
     }
     if ((i & 63) == 63) vTaskDelay(1);
+  }
+  if (!out.drain()) {
+    LOG_ERR("BMP", "Short BMP block write");
+    return false;
   }
   return true;
 }

@@ -81,12 +81,17 @@ inline bool settingKeyIs(const SettingInfo& setting, const char* key) {
   return setting.key && std::strcmp(setting.key, key) == 0;
 }
 
+// Settings that need the motion sensor; hidden on devices without one.
 inline bool isTiltPageTurnSetting(const SettingInfo& setting) {
   return settingKeyIs(setting, "tiltPageTurn") || settingKeyIs(setting, "tiltPageTurnDirection") ||
-         settingKeyIs(setting, "tiltNextPageOnly") || settingKeyIs(setting, "tiltSensitivity");
+         settingKeyIs(setting, "tiltNextPageOnly") || settingKeyIs(setting, "tiltSensitivity") ||
+         settingKeyIs(setting, "autoRotate") || settingKeyIs(setting, "autoRotateDelay");
 }
 
+// Shown greyed out as "Disabled" while the setting they depend on is off.
 inline bool isPageGestureSettingDisabled(const SettingInfo& setting) {
+  if (setting.valuePtr == &CrossPointSettings::autoRotateDelay)
+    return SETTINGS.autoRotate == CrossPointSettings::AUTO_ROTATE_OFF;
   return SETTINGS.disablePageTurnGestures && (setting.valuePtr == &CrossPointSettings::pageTurnGesture ||
                                               setting.valuePtr == &CrossPointSettings::previousPageGesture);
 }
@@ -513,6 +518,14 @@ inline uint8_t shortcutRawValue(const ShortcutOptionCatalog catalog, const Cross
           return LongPress::LONG_MENU_ROTATE_FLIP;
         case Action::TOGGLE_PAGE_TURN_GESTURES:
           return LongPress::LONG_MENU_TOGGLE_PAGE_TURN_GESTURES;
+        case Action::ZOOM_IMAGE:
+          return LongPress::LONG_MENU_ZOOM_IMAGE;
+        case Action::SEARCH_BOOK:
+          return LongPress::LONG_MENU_SEARCH_BOOK;
+        case Action::TOGGLE_AUTO_ROTATE:
+          return LongPress::LONG_MENU_TOGGLE_AUTO_ROTATE;
+        case Action::VIEW_BOOKMARKS:
+          return LongPress::LONG_MENU_VIEW_BOOKMARKS;
         case Action::PAGE_TURN:
         case Action::PREVIOUS_PAGE:
         case Action::NEARBY_POSITION_SYNC:
@@ -616,9 +629,9 @@ inline SettingInfo buildSideButtonActionSetting(const StrId nameId, uint8_t Cros
 // UI consumers own their descriptors; persistence visits and releases each entry.
 // Counts include conditional publisher-font, touch and slide-switch entries.
 #if CROSSINK_SCALABLE_FONTS
-inline constexpr size_t BASE_SETTINGS_CAPACITY = 113 + (CROSSINK_APP_CAP_TOUCH ? 5 : 0);
+inline constexpr size_t BASE_SETTINGS_CAPACITY = 114 + (CROSSINK_APP_CAP_TOUCH ? 5 : 0);
 #else
-inline constexpr size_t BASE_SETTINGS_CAPACITY = 112 + (CROSSINK_APP_CAP_TOUCH ? 5 : 0);
+inline constexpr size_t BASE_SETTINGS_CAPACITY = 113 + (CROSSINK_APP_CAP_TOUCH ? 5 : 0);
 #endif
 
 #if FREEINK_DEVICE_PICCO
@@ -627,7 +640,7 @@ inline constexpr size_t SLIDE_SWITCH_SETTINGS_COUNT = 1;
 inline constexpr size_t SLIDE_SWITCH_SETTINGS_COUNT = 0;
 #endif
 
-inline size_t getBaseSettingsCapacity() { return BASE_SETTINGS_CAPACITY + 4 + SLIDE_SWITCH_SETTINGS_COUNT; }
+inline size_t getBaseSettingsCapacity() { return BASE_SETTINGS_CAPACITY + 7 + SLIDE_SWITCH_SETTINGS_COUNT; }
 
 using SettingVisitor = void (*)(SettingInfo&&, void*);
 // Inspect or move each descriptor during the callback; borrowed references expire on return.
@@ -644,22 +657,27 @@ void forEachBaseSetting(Visitor&& visitor) {
 
 std::vector<SettingInfo> getBaseSettingsList();
 
-inline std::vector<SettingInfo> getSettingsList(const SdCardFontRegistry* registry = nullptr,
-                                                const DictionaryRegistry* dictRegistry = nullptr) {
-  std::vector<SettingInfo> v = getBaseSettingsList();
+// Device and option filtering for a list of settings. Every step looks at one
+// setting at a time, so it also works on a one-element list; that lets the web
+// server check settings one by one instead of holding all of them (~33 KB in
+// one block on the C3, which may not exist while Wi-Fi runs).
+inline void applyDeviceSettingFilters(std::vector<SettingInfo>& v, const SdCardFontRegistry* registry,
+                                      const bool trackReadingStats) {
   // Availability controls the UI, never whether preferences survive a save.
   if (!QuickActions::supportsTiltPageTurn()) {
     v.erase(std::remove_if(v.begin(), v.end(), isTiltPageTurnSetting), v.end());
     for (auto& setting : v) {
       if (settingKeyIs(setting, "shortPwrBtn") || settingKeyIs(setting, "longPwrBtn")) {
         removeEnumRawValue(setting, static_cast<uint8_t>(CrossPointSettings::TOGGLE_TILT_PAGE_TURN));
+        removeEnumRawValue(setting, static_cast<uint8_t>(CrossPointSettings::TOGGLE_AUTO_ROTATE));
       } else if (setting.nameId == StrId::STR_LONG_PRESS_MENU_ACTION ||
                  setting.nameId == StrId::STR_LONG_PRESS_BACK_ACTION) {
         removeEnumRawValue(setting, static_cast<uint8_t>(CrossPointSettings::LONG_MENU_TOGGLE_TILT_PAGE_TURN));
+        removeEnumRawValue(setting, static_cast<uint8_t>(CrossPointSettings::LONG_MENU_TOGGLE_AUTO_ROTATE));
       }
     }
   }
-  if (!SETTINGS.shouldTrackReadingStats()) {
+  if (!trackReadingStats) {
     for (auto& setting : v) {
       if (setting.valuePtr == &CrossPointSettings::sleepScreen) {
         removeEnumRawValue(setting, static_cast<uint8_t>(CrossPointSettings::READING_STATS_SLEEP));
@@ -807,6 +825,12 @@ inline std::vector<SettingInfo> getSettingsList(const SdCardFontRegistry* regist
       *fontSizeIt = buildFontSizeSetting(registry);
     }
   }
+}
+
+inline std::vector<SettingInfo> getSettingsList(const SdCardFontRegistry* registry = nullptr,
+                                                const DictionaryRegistry* dictRegistry = nullptr) {
+  std::vector<SettingInfo> v = getBaseSettingsList();
+  applyDeviceSettingFilters(v, registry, SETTINGS.shouldTrackReadingStats());
   if (dictRegistry) {
     if (dictRegistry->count() > 0) {
       auto fontSizeIt =
@@ -835,7 +859,7 @@ inline void addSettingByName(std::vector<SettingInfo>& target, const std::vector
 
 inline std::vector<SettingInfo> buildReaderSettingsParentList(const std::vector<SettingInfo>& allSettings) {
   std::vector<SettingInfo> readerSettings;
-  readerSettings.reserve(11);
+  readerSettings.reserve(12);
   readerSettings.push_back(SettingInfo::Submenu(StrId::STR_READER_FONT_OPTIONS, SettingAction::ReaderFontOptions));
   readerSettings.push_back(SettingInfo::Submenu(StrId::STR_READER_PAGE_LAYOUT, SettingAction::ReaderPageLayout));
   readerSettings.push_back(SettingInfo::Action(StrId::STR_STATUS_BARS, SettingAction::CustomiseStatusBar));
@@ -883,8 +907,10 @@ inline std::vector<SettingInfo> buildReaderFontSettingsList(const std::vector<Se
 
 inline std::vector<SettingInfo> buildReaderPageLayoutSettingsList(const std::vector<SettingInfo>& allSettings) {
   std::vector<SettingInfo> settings;
-  settings.reserve(7);
+  settings.reserve(9);
   addSettingByName(settings, allSettings, StrId::STR_ORIENTATION);
+  addSettingByName(settings, allSettings, StrId::STR_AUTO_ROTATE);
+  addSettingByName(settings, allSettings, StrId::STR_ROTATION_DELAY);
   addSettingByName(settings, allSettings, StrId::STR_SCREEN_MARGIN);
   addSettingByName(settings, allSettings, StrId::STR_PARA_ALIGNMENT);
   addSettingByName(settings, allSettings, StrId::STR_HYPHENATION);
@@ -1061,7 +1087,7 @@ inline std::vector<SettingInfo> buildControlsSideButtonSettingsList(const std::v
 
 inline std::vector<SettingInfo> buildGroupedDisplaySettingsList(const std::vector<SettingInfo>& allSettings) {
   std::vector<SettingInfo> displaySettings;
-  displaySettings.reserve(10);
+  displaySettings.reserve(10 + (SETTINGS.slideSwitchControlsDarkMode() ? 0 : SETTINGS.darkModeScheduleEnabled ? 3 : 1));
 
   auto addDisplaySetting = [&](StrId nameId) {
     const auto it = std::find_if(allSettings.begin(), allSettings.end(),
@@ -1079,7 +1105,18 @@ inline std::vector<SettingInfo> buildGroupedDisplaySettingsList(const std::vecto
   displaySettings.push_back(SettingInfo::Action(StrId::STR_SCREEN_CALIBRATION, SettingAction::ScreenCalibration));
   addDisplaySetting(StrId::STR_REFRESH_FREQ);
   addDisplaySetting(StrId::STR_READER_DARK_MODE);
+  if (!SETTINGS.slideSwitchControlsDarkMode()) {
+    addDisplaySetting(StrId::STR_DARK_MODE_SCHEDULE);
+    if (SETTINGS.darkModeScheduleEnabled) {
+      addDisplaySetting(StrId::STR_DARK_MODE_ON_AT);
+      addDisplaySetting(StrId::STR_DARK_MODE_OFF_AT);
+    }
+  }
   addDisplaySetting(StrId::STR_UI_THEME);
+  // Button-only option: touch devices navigate the carousel by tapping and swiping.
+  if (SETTINGS.uiTheme == CrossPointSettings::UI_THEME::LYRA_CAROUSEL && !gpio.hasTouch()) {
+    addDisplaySetting(StrId::STR_CAROUSEL_SWAP_BUTTONS);
+  }
   if (SETTINGS.supportsLibraryFileBrowserSwap()) {
     addDisplaySetting(StrId::STR_SWAP_LIBRARY_FILE_BROWSER);
   }
@@ -1136,6 +1173,9 @@ inline std::vector<SettingInfo> buildSystemSettingsParentList(const std::vector<
   systemSettings.push_back(SettingInfo::Submenu(StrId::STR_SYSTEM_FILES_CACHE, SettingAction::SystemFilesCache));
   systemSettings.push_back(SettingInfo::Submenu(StrId::STR_READING_STATS, SettingAction::SystemReadingStats));
   systemSettings.push_back(SettingInfo::Submenu(StrId::STR_SYSTEM_ADVANCED, SettingAction::SystemAdvanced));
+  if (deviceSupportsChargePreparation())
+    systemSettings.push_back(
+        SettingInfo::Action(StrId::STR_PREPARE_BOOKS_CHARGING, SettingAction::PrepareBooksCharging));
   systemSettings.push_back(SettingInfo::Action(StrId::STR_WIFI_NETWORKS, SettingAction::Network));
   systemSettings.push_back(SettingInfo::Action(StrId::STR_SYNC_SERVER, SettingAction::KOReaderSync));
   systemSettings.push_back(SettingInfo::Action(StrId::STR_OPDS_SERVERS, SettingAction::OPDSBrowser));
@@ -1152,16 +1192,25 @@ inline std::vector<SettingInfo> buildSystemSettingsParentList(const std::vector<
 
 inline std::vector<SettingInfo> buildSystemAdvancedSettingsList(const std::vector<SettingInfo>& allSettings) {
   std::vector<SettingInfo> settings;
-  settings.reserve(1);
+#if FREEINK_DEVICE_EEGO_A4
+  settings.reserve(3);
+#else
+  settings.reserve(2);
+#endif
   addSettingByKey(settings, allSettings, "wifiTransmitPower");
+  addSettingByKey(settings, allSettings, "batteryLogging");
+#if FREEINK_DEVICE_EEGO_A4
+  settings.push_back(SettingInfo::Action(StrId::STR_EEGO_DISPLAY_CALIBRATION, SettingAction::EegoDisplayCalibration));
+#endif
   return settings;
 }
 
 inline std::vector<SettingInfo> buildSystemDeviceSettingsList(const std::vector<SettingInfo>& allSettings) {
   std::vector<SettingInfo> settings;
-  settings.reserve(11);
+  settings.reserve(12);
   addSettingByName(settings, allSettings, StrId::STR_DEVICE_NAME);
   addSettingByName(settings, allSettings, StrId::STR_TIME_TO_SLEEP);
+  addSettingByName(settings, allSettings, StrId::STR_STAY_AWAKE_PLUGGED_IN);
   addSettingByName(settings, allSettings, StrId::STR_CUSTOM_BOOTSCREEN);
   settings.push_back(SettingInfo::Action(StrId::STR_LANGUAGE, SettingAction::Language));
   settings.push_back(SettingInfo::Action(StrId::STR_DOWNLOAD_LANGUAGES, SettingAction::DownloadLanguages));

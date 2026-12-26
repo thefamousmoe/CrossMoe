@@ -1,3 +1,256 @@
+For a shorter version with pictures, see [docs/crossmoe/changelog.md](docs/crossmoe/changelog.md).
+
+## [CrossMoe 1.3.0] - 2026-12-26
+
+CrossMoe moves to CrossInk 2.1.0.
+
+### Added
+
+- Everything in [CrossInk 2.1.0](https://github.com/uxjulia/CrossInk/releases/tag/v2.1.0), including Prepare Books While Charging, a Dark Mode schedule, WPM in the status bar and Set as Default Reader Settings. Its full list is further down.
+- Type your own search: Search Book now asks whether to pick a word on the page or type a word or phrase on the keyboard. Typed searches use the same results list, preview and Stay. They match whole words, ignore capitals, find apostrophes typed the plain way ("don't") whichever style the book uses, and include punctuation as the book has it.
+- View Bookmarks options: hold Select on a bookmark to Rename, Move, Delete or Sort. Sort by Book order, Custom (the order you arrange), A–Z or Z–A; each book remembers its own sort. Names and order stay on the device and are not synced.
+- Bookmarks page on the web portal: `crosspoint.local/bookmarks` lists your books with bookmarks. Rename, Move, Sort and Delete them there, in the same order as View Bookmarks. Each name has its own Save button, and saving one leaves the others you are typing alone.
+- A Preview button on the web Bookmarks page shows the bookmarked page without downloading the book: its text from the first words of the page, or its picture. A renamed text bookmark shows the passage the page starts in. When it can't pick out the page for certain, it says "Preview not available" and why.
+- Reader menu: Dark Mode, Refresh Frequency and Sunlight Fading Fix (X3 and X4) are now on its Settings tab, so you don't have to leave the book.
+- Your CrossMoe settings and button assignments survive a visit to regular CrossInk: CrossMoe keeps its own copy and puts them back. A button you changed to something else there stays changed; one you set back to its default there is restored.
+
+### Changed
+
+- CrossMoe is now based on CrossInk 2.1.0. Sync on Sleep is CrossInk's final version of it.
+- What's New on the reader (Settings > System > Release Notes) lists CrossMoe's 1.3.0 changes, and shows once after updating.
+- Images now defaults to Display (B&W), and settings and books saved with gray pictures switch to it once. For gray, set Images to Display. In Display (B&W), page turns and menus over pictures no longer blink; faint traces can show until the next Refresh Frequency cleanup. Picture zoom is black and white either way (X3).
+- Holding Select on a bookmark opens the options above. It used to go straight to deleting it.
+- Lyra Carousel with Swap Side and Front Buttons on: Home no longer highlights a menu icon on its own, either at startup or when you come back from another screen. An icon is highlighted only once you press front Left or Right, and Select does nothing until then.
+- The boot screen and the built-in sleep screen show the CrossMoe logo and name. Custom boot and sleep images, if you use them, still replace these.
+- Screens, messages and the web portal that said CrossInk now say CrossMoe, and the portal has the CrossMoe logo. Credits, licenses, the `crosspoint.local` address and CrossPoint names are unchanged.
+- Sync servers, Calibre, plugins and other readers now see CrossMoe: the default device name is CrossMoe X3 (a name you typed yourself is kept), and reading history stays with your reader because it goes by a device ID that has not changed.
+- The Release Notes link opens CrossMoe's releases page.
+- Exporting support info now writes `/crossmoe-support.json`. An older `crossink-support.json` stays on the card and can be deleted.
+- Short "done" messages such as Book cache deleted or Clipping saved stay up for a shorter time, so the buttons work again sooner.
+- Custom sleep pictures: preparing a picture the first time should be quicker.
+- If Power is still held when the reader is about to turn off, it waits up to 10 seconds for you to let go, to help avoid fuzz on the screen (X3).
+- Each book is indexed again the first time you open it.
+- Reading stats move to a new format. If you go back to CrossMoe 1.2.2, expect reading recorded after the upgrade not to show.
+
+### Fixed
+
+- A bookmark on the last page of a chapter no longer opens one page early, which could happen on pages that hold only a picture, such as maps. Bookmarks you already saved work as they are.
+- The boot logo or a custom sleep wallpaper no longer shows through the Home screen for a moment after a restart or wake (X3).
+- Going to sleep from Home with custom sleep pictures spends less time on "Sleeping". The first sleep with each picture after updating still takes longer.
+- The Home screen's covers no longer show faintly behind a custom sleep picture (X3).
+- Falling asleep while reading with the Quick Resume moon screen now runs a full screen cleanup, to clear speckle and faint lettering (X3). The screen flashes a few times as it goes to sleep.
+- Waking from the moon screen with Text Anti-Aliasing on now cleans the whole page once, to stop speckle and faint old text (X3).
+- Opening File Transfer and other Wi-Fi screens with Sunlight Fading Fix on no longer leaves the previous screen showing faintly behind them (X3).
+- Lyra Carousel with Swap Side and Front Buttons on: the book cover no longer turns into an empty box when front Left or Right is the first button you press on Home.
+- Changing Auto-Rotate or Rotation Delay from the reader menu in a book with its own reader settings no longer saves that book's settings as your defaults.
+
+## [CrossMoe 1.2.2] - 2026-12-21
+
+### Added
+
+- Swap Side and Front Buttons (Settings > Display, shown when the UI Theme is Lyra Carousel on button devices): the side buttons always move through your recent books and the front Left/Right buttons always move through the icons along the bottom. A book and an icon stay highlighted together, Read opens the book and Select opens the icon. Off by default.
+
+### Changed
+
+- For people building from source: the version number now lives in `version.ini`, and builds keep a cache in `.pio/build-cache`, so a version bump no longer recompiles everything.
+
+## [CrossMoe 1.2.1] - 2026-11-29
+
+### Added
+
+- Hold Back on a detour from an EPUB (bookmarks, chapters, Go to %, the reader menu, Search Book results or a match, Zoom Image, or a page a jump landed on) to go straight back to the page you were reading. Holding Back while simply reading still does its usual long-press action.
+
+### Changed
+
+- Holding the Power button counts as a long press, and wakes the sleeping device, after 0.3 seconds instead of 0.4, so waking takes a shorter hold.
+- The bookmark list shows how far into the whole book each bookmark is, instead of how far into its chapter (two map pages in a short "Maps" section used to show 0% and 50%).
+- Leaving Zoom Image does the screen's cleanup blink before the next page is drawn, so the page appears once instead of flashing right after it shows.
+- Zoom Image takes smaller steps when you move around at closer zoom levels, for finer positioning: half the old distance at 2x, 1/2.5 at 3x, and a third at 4x.
+
+### Fixed
+
+- Opening or saving Settings on the crosspoint.local web page no longer reboots the X3. The page used to build all ~330 settings in one ~33 KB block of memory, which often isn't free while Wi-Fi is on; settings are now sent and saved one at a time.
+- Search Book: pressing Back right after Next or Prev, while the next match's page is still loading, now opens the results list instead of leaving the book for Home.
+- Back no longer leaves the book while the reader is still returning you to your starting page (after Back from the search results list, or Back after a bookmark, chapter or Go to % jump). The old screen stays up while a long chapter is laid out, and a Back pressed then used to cancel and go Home; it is now ignored until the page appears.
+
+## [CrossMoe 1.2.0] - 2026-11-28
+
+### Added
+
+- Sync on Sleep (Settings > System > Sync Server) uploads the open EPUB's progress to your KOReader sync server when the reader goes to sleep, by power button or timeout. It only moves the server forward, and compatible servers also get bookmarks, clippings, and reading sessions. Adapted from CrossInk's development branch (CrossPoint #4531).
+- Back after a jump: after jumping with Select Chapter, a bookmark, or Go to %, Back on the page you landed on returns to where you were (for checking a map, say) instead of leaving the book. Turning the page keeps you there and Back works as usual.
+- View Bookmarks can be set as a Quick Action or on a button (short or long press) to open a book's bookmark list straight from the page.
+
+### Changed
+
+- Zoom Image keeps each zoom level's copy of a picture in the book's cache instead of deleting it on exit, so reopening the same picture (a map you keep checking, say) skips the Loading step. The copies are removed with the book or its cache.
+
+### Fixed
+
+- Test helpers for bookmark and clipping sync build with newer compilers (missing standard header and include path).
+
+## [CrossMoe 1.2.0-rc.1] - 2026-11-27 (test build)
+
+- Test build of Sync on Sleep on top of 1.1.0; everything in it is part of 1.2.0.
+
+## [CrossMoe 1.1.0] - 2026-11-27
+
+### Added
+
+- Auto-Rotate can be switched on and off from Quick Actions or any button shortcut while reading an EPUB or TXT book. It comes back on in the mode it was in before, with an "Auto-Rotate: ON/OFF" notice. Only offered on readers with a motion sensor, such as the X3.
+- Search Book: on a match, Back returns to the results list, and Back again returns to the page the search started from. Confirm (Stay) ends the search and keeps reading on that page.
+
+### Changed
+
+- Search Book shows where you are while a match is showing: in portrait the bottom status bar moves to the top of the page and only the lines that fit between it and the buttons are drawn (always including the match); in landscape both status bars stay. The match number (for example 4/17) shows beside the Next button. The Hide button is gone.
+- Search Book results show each passage over up to two lines, so the searched word and a few words on either side always show.
+
+### Fixed
+
+- Auto-Rotate no longer turns to the wrong side after being turned back on: turns follow how the reader is actually held, using its learned upright position.
+- Turning Auto-Rotate back on (from any menu or shortcut) or unlocking Quick Lock now checks how the reader is held and turns the page to match, instead of assuming the page already matches.
+
+## [CrossMoe 1.0.1] - 2026-11-26
+
+### Changed
+
+- The About line in Settings reads "CrossMoe" with CrossMoe's own version number (1.0.1).
+- Check for Update now looks at CrossMoe's GitHub releases instead of stock CrossInk's, so updating no longer replaces CrossMoe with CrossInk.
+
+## [CrossMoe 1.0.0] - 2026-11-26
+
+### Added
+
+- Zoom Image opens the largest picture on the page at 2x. Confirm zooms in to 3x and 4x, Back zooms out (from 2x it returns to the book), and the direction buttons pan. Each zoom level is drawn in gray from a temporary SD card copy, so moving around is quick. Open it from the Reader Menu's More tab, Quick Actions, or a button shortcut.
+- Search Book finds every place a word or phrase appears in an EPUB, with a progress bar, and jumps to a result. Back returns to where you were. Open it from the Reader Menu's More tab, Quick Actions, or a button shortcut.
+- Auto-Rotate in `Settings > Reader > Page Layout` and the Reader Menu's Layout tab follows the device's motion sensor in EPUB and TXT books: Flip, Sideways (never upside-down portrait), or Flip + Sideways, with a Short (0.25 s), Normal, or Long rotation delay. A "Rotating" notice shows while the page turns. It starts as soon as a book opens or the reader wakes, and it learns which way up the reader is held so a book closed in one orientation opens the right way for how it is picked up.
+- Stay Awake When Plugged In in `Settings > System > Device` keeps the reader from going to sleep on its own while it is on USB power. The sleep timer starts over when you unplug.
+- Zoom Image shows button hints while zoomed in: Out, In, Left, and Right on the front buttons, and Up and Down beside the side buttons.
+- Search Book lands on the page showing the chosen match, recognized by the words around it. After a jump the match is boxed with a match counter; Left/Right step to the previous/next match and Back clears the highlight, with Prev/Next/Done button hints that Confirm hides to show the status bar.
+
+### Fixed
+
+- Activating Adobe DRM (ACSM) on X3/X4 no longer fails with a PKCS#12 RC2 error.
+- Zoom Image now reaches 3x on wide pictures in landscape, and both side buttons pan in opposite directions in landscape instead of the same one.
+## [v2.1.0] - 2026-12-22
+
+### Added
+
+- Show the configured book or chapter time remaining beside book progress in the reader drawer and button menu.
+- Support ten new Indic scripts with a compatible font (CrossPoint #3787).
+- Show a Delete button when viewing a clipping (#936).
+- Add an optional Dutch hyphenation pack for EPUBs (#970).
+- Enable **Sync on Sleep** to sync EPUB progress before the reader sleeps. Compatible servers can also sync bookmarks, clippings, reading sessions and device-wide reading time (CrossPoint #4531).
+- Download more EPUB hyphenation packs over Wi-Fi and install compatible community packs from an SD card.
+- Record and sync start and end book progress for EPUB and XTC reading sessions (#941).
+- Turn on **Prepare Books While Charging** in System settings to index unfinished EPUBs while the reader sleeps. Sync on Sleep runs first. The reader starts with your current book, then other recent books from newest to oldest, even outside the selected folder. It scans the folder and its subfolders last. Waking or unplugging keeps the pages already prepared.
+- On touch devices, press and hold a book cover on Home to open its book menu in any theme.
+- Schedule Dark Mode to turn on and off automatically. Manual changes last until the next scheduled time (idea by irrg in CrossPoint #4317).
+- Save an EPUB’s font and layout settings as the global reader defaults.
+- Show the installed version in the on-device Plugins list when the plugin provides one (CrossPoint #4597).
+- Turn on **Battery Logging** in System > Advanced to save wake and sleep battery readings to the SD card.
+- Show estimated EPUB reading speed on Dashboard Home and in per-book Reading Stats. The estimate builds across reading sessions and is saved with the book.
+- Add optional **Session WPM** and **Book WPM** items to either EPUB reader status bar. See your current session pace or your estimate across all reading sessions for that book. Both show `-- WPM` until there’s enough reading data.
+- On EEGO A4, use **Settings > System > Advanced > Calibrate Display Voltage** to help reduce ghosting (adapted from CrossPoint #4813).
+- Show the detected display controller variant in Device Info and exported support information when available.
+
+### Changed
+
+- With Incremental indexing, readers with PSRAM finish the current EPUB chapter and prepare the start of the next one while you read. The chapter page count includes all parts of chapters split by Inky.
+- Focus Reading bolds the first letter of short words and half of longer words, rounded up to a maximum of nine letters.
+- In Incremental mode, reopen EPUBs at your saved page and return to your reading position sooner after font or layout changes. Rebuilt pages are kept even if you leave before indexing finishes.
+- Smaller firmware downloads, especially on X3 and X4.
+- Paragraph Alignment in EPUBs applies to prose while keeping the book's alignment for headings, captions, images, and styled verse (inspired by CrossPoint #4682).
+- Use FreeType auto-hinting for built-in bitmap reading fonts on X3 and X4 and for newly generated SD font packs.
+- Default to Book's Style paragraph alignment with Extra Paragraph Spacing off on fresh setups. Saved reader settings are unchanged.
+- Open the installed Plugins list with one SD-card scan instead of two (CrossPoint #4651).
+- Clarify which sleep settings apply when the reader goes to sleep automatically (CrossPoint #4802).
+- Polish Azerbaijani, Hebrew, and Ukrainian interface translations (CrossPoint #4810).
+
+### Fixed
+
+- Keep SD firmware recovery available even when the card can be read but CrossInk cannot write its settings folder.
+- Check firmware updates against the reader's chip and verify the written firmware before switching to it.
+- Keep the previous crash report if saving the new report fails.
+- Show the cause in crash reports when the exception registers identify it but the panic message is missing.
+- Keep the reading percentage visible on Lyra Carousel Home when there is not enough room below the progress bar (#993).
+- Match CrossPoint’s web plugin host, downloads and catalog lists so companion apps can start Protected Content jobs.
+- Skip unnecessary Cover Grid loading for EPUBs without covers when they return to Recents.
+- Exit USB Drive automatically on BOOX Picco when unplugged after a transfer. On EEGO A4, use **Disconnect USB Drive** to return Home if USB Drive stays open after safely ejecting and unplugging; the button labels are centered (#990, #1031).
+- Clear the DNS cache safely when Wi-Fi addresses change to prevent a possible crash.
+- Preserve the original line breaks and indentation in EPUB preformatted text, such as shaped poems.
+- Stay in the selected chapter when following EPUB Contents links, including links to positions within a chapter.
+- Indent EPUB blockquotes that rely on default margins (#956).
+- Keep the last readable EPUB chapter when an SD read or write interrupts full or incremental indexing.
+- Reduce delays during EPUB indexing and page turns.
+- On X3 and X4, look up publisher styles on the SD card before retrying a chapter in Safe Mode when memory runs low.
+- Keep wide EPUB tables in a grid on X3 and X4 when an SD-card font leaves less memory for indexing.
+- Remove stray spaces inside EPUB words split by publisher page numbers.
+- Keep the EPUB’s Time Left estimate visible while relearning after a layout change.
+- Turn off the frontlight as soon as sleep starts, even while network tasks finish.
+- Use font filenames to pick the correct styles when scalable SD fonts have incorrect style metadata (adapted from CrossPoint #4325).
+- Fix Protected Content activation with legacy-encrypted certificates or when Show Hidden Files is off (#976).
+- Finish browser plugin downloads even when the server ignores requests to resume a partial file (CrossPoint #4576).
+- Keep EPUB images in grayscale with their original tones in Dark Mode on X4 Pro.
+- **Sync Book** and **Sync Reading Stats** sync manually finished books without creating a reading position. CrossPoint Sync gets the saved finish date, or today if it was missing, and the title when **Send Document Metadata** is on. **Sync Book** also syncs clippings without a saved position (#982).
+- Keep EPUB body text closer to the selected SD font size and preserve in-book size changes on X3 and X4 when the menu preview is unavailable.
+- Keep soft hyphens invisible in EPUB chapter titles, including in books that are already indexed (CrossPoint #4659).
+- On devices that support scalable fonts, prepare EPUB text in the direction you are paging, including backward (CrossPoint #4661).
+- Display EPUB covers and chapter illustrations at the intended size and proportions when they use page-relative sizing.
+- Install plugins from the published Plugin Hub catalog after upgrading and load more pages on X3 and X4 (#1006).
+- Preserve Home reading percentages and interrupted bookmark moves when importing legacy reading data.
+- Translate the finished-book sync confirmation and the errors shown when reading statistics or a footnote return position cannot be saved.
+- Skip the Loading popup when books open quickly, including after sleep. Show it when a cached EPUB takes longer to open, unless the restored Quick Resume page is already visible (#995).
+- Keep EPUB publisher fonts by default when using **Optimize & Upload** on devices that support them. You can still choose **Remove Embedded Fonts** (inspired by CrossPoint #4666).
+- Preserve EPUB image proportions when both width and height are set, including chapter headers (#996).
+- Fix startup reboot loops caused by unsafe firmware builds. Builds now fail if the flash driver cannot safely copy data while the flash cache is off.
+- Give HTTPS OPDS catalog browsing more room for TLS on X3 and X4, and only load linked search metadata when you search (#992).
+- Improve stroke consistency in small Inter menu text and straighten the digit 8.
+- Update Chapter Page Count when indexing finishes on displays that can refresh the status bar separately. On UC8179 and UC8279 X4 Pro and X4 Classic displays, show the count on the next page redraw to keep smoothed text from fading.
+- Keep reading time and other statistics visible on narrow screens by sizing text to fit and using compact, localized minute abbreviations.
+- Correct letter spacing in generated fonts when the same pair matches more than one spacing rule (CrossPoint #3795, #4691).
+- Keep spaces visible after EPUB words with positive kerning in SD-card fonts (CrossPoint #4553).
+- Use less memory to open and refresh the Font Downloads catalog, especially on X3 and X4 (adapted from CrossPoint #4695).
+- Limit plugin network requests before sleep, including failed requests and sign-in retries, and give skipped plugins the first turn the next time the reader sleeps (CrossPoint #3908).
+- Reject incomplete USB serial screenshots instead of saving corrupted images (CrossPoint #4635). Save X3 captures at the correct 528 × 792 resolution.
+- Fall back to a regular upload when an HTTPS proxy prevents File Transfer from opening a WebSocket (CrossPoint #4684).
+- **Optimize & Upload** can repair common malformed EPUB markup that stops a book from indexing (CrossPoint #4686).
+- Avoid re-indexing an EPUB chapter after a dictionary lookup when the reader font sizes can be restored (#1001).
+- Keep automatically generated clippings and crash reports out of Library, Recents, and next-book suggestions. They’re still available in Browse Files (adapted from CrossPoint #4471).
+- Reduce EPUB reading memory pressure from large stylesheets and SD fonts on X3 and X4.
+- Keep EPUB line breaks from adding paragraph spacing in poems and other text. Intentional blank lines and stanza gaps are preserved.
+- On touch readers, pressing a physical Confirm button after typing in the Go to % keypad submits the number instead of entering another digit.
+- Honor publisher capitalization in EPUBs and fill missing embedded-font letters from the reader font (CrossPoint #4712).
+- Preserve more detail in Cover Grid artwork by dithering at the final cover size.
+- Show an explicit **OFF** option for Auto Page Turn without clearing the saved interval.
+- Find more dictionary entries for capitalized words in Greek, Cyrillic, and accented Latin text (CrossPoint #4724).
+- Keep closing punctuation with the preceding dash when wrapping EPUB text, including in Focus Reading (CrossPoint #4732).
+- Resume EPUBs at the synced reading position from newer KOReader and Kobalt builds (CrossPoint #4688).
+- Correct dotted İ and Greek final sigma in EPUB text styled as lowercase.
+- Keep chapter ornaments within their EPUB container, preserve drop caps after floated images, and make linked images tappable across line breaks.
+- Render wide JPEG chapter decorations when they fit the page at a reduced size.
+- Resume EPUBs from CrossPoint’s newer cache folders when switching to CrossInk, without replacing an existing CrossInk reading position.
+- Space justified EPUB text evenly around German quotation marks without stretching nonbreaking spaces (#1015).
+- Use less memory when looking up saved EPUB progress for sleep screens (adapted from CrossPoint #4634).
+- Reduce screen flashing during OPDS downloads on UC8279 X4 displays (CrossPoint #4799).
+- Refresh the automatic finish date when you finish a book again, while keeping dates you set yourself.
+- Open the correct OPDS catalog section when it also includes a search link (Free-Ink SDK #275).
+- Keep the Frontlight drawer closed after **Sync Book** from Home or the reader (#1025).
+- Explain why book progress failed to sync, even when statistics or clippings synced successfully.
+- On touch devices, tap the back arrow or the Footnotes heading to return to the page you were reading.
+- In landscape, use the upper front button to increase Character Spacing and the lower one to decrease it.
+- Avoid a screen flash when opening the reader drawer over text on X4 Pro.
+- Reduce work before the first page appears after waking by postponing dictionary and recent-book checks and loading the UI fallback font only when needed (#1012).
+- Retry Wi-Fi scans that fail to start and give the first saved network more time to connect automatically (adapted from CrossPoint #4752 and #4740).
+- Register quick taps on the EEGO A4 Home button more reliably and respond immediately when Double Tap is set to Ignore.
+- Keep finished books out of Recents and load older reading lists more reliably.
+- Avoid flashing the screen when selecting text for a dictionary lookup or clipping.
+- Recover interrupted bookmark sync, carry pending deletions when moving books to Read, and hide empty bookmark lists.
+- Display web plugin settings forms with their intended styling (#1037).
+- Use Power to confirm the selected next book on the End of Book screen when Power is assigned a reader-only shortcut (#1040).
+- Mark EPUBs as finished when leaving the End-of-Book screen with **Move Finished Books to Read Folder** enabled (#1042).
+- Wrap long reader-type labels on Dashboard Home and sleep screens so the full label remains visible.
+
 ## [v2.0.0] - 2026-11-24
 
 ### Added

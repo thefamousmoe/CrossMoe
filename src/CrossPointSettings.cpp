@@ -28,6 +28,7 @@
 #include "util/PluginLocations.h"
 #include "util/ReaderStatusBarJson.h"
 #include "util/TwoFingerSwipe.h"
+#include "util/SettingsKeep.h"
 
 bool CrossPointSettings::fadingFixSupported() {
   const auto board = BoardConfig::ACTIVE.board;
@@ -255,7 +256,9 @@ bool isValidQuickActionSlot(const uint8_t action) {
          action == CrossPointSettings::PREVIOUS_PAGE || action == CrossPointSettings::NEARBY_POSITION_SYNC ||
          action == CrossPointSettings::LIBRARY || action == CrossPointSettings::HOME_READER ||
          action == CrossPointSettings::BACK_HOME || action == CrossPointSettings::SELECT_CHAPTER ||
-         action == CrossPointSettings::TOGGLE_PAGE_TURN_GESTURES || action == CrossPointSettings::ROTATE_FLIP;
+         action == CrossPointSettings::TOGGLE_PAGE_TURN_GESTURES || action == CrossPointSettings::ROTATE_FLIP ||
+         action == CrossPointSettings::ZOOM_IMAGE || action == CrossPointSettings::SEARCH_BOOK ||
+         action == CrossPointSettings::TOGGLE_AUTO_ROTATE || action == CrossPointSettings::VIEW_BOOKMARKS;
 }
 
 uint8_t migrateTiltDirectionValue(const uint8_t direction) {
@@ -270,16 +273,21 @@ const char* CrossPointSettings::getDefaultDeviceName() {
 #if (defined(FREEINK_DEVICE_X4CLASSIC) && FREEINK_DEVICE_X4CLASSIC) || defined(SIMULATOR_DEVICE_X4_CLASSIC)
   return "X4 Classic";
 #elif defined(FREEINK_DEVICE_EEGO_A4) && FREEINK_DEVICE_EEGO_A4
-  return "Crossink EEGO A4";
+  return "CrossMoe EEGO A4";
 #endif
   if (BoardConfig::isSticky()) return "Sticky";
-  if (BoardConfig::isX4Pro()) return "CrossInk X4 Pro";
-  if (gpio.deviceIsX3()) return "CrossInk X3";
-  if (gpio.deviceIsX4()) return "CrossInk X4";
-  return "CrossInk";
+  if (BoardConfig::isX4Pro()) return "CrossMoe X4 Pro";
+  if (gpio.deviceIsX3()) return "CrossMoe X3";
+  if (gpio.deviceIsX4()) return "CrossMoe X4";
+  return "CrossMoe";
 }
 
 const char* CrossPointSettings::getEffectiveDeviceName() const {
+  // Saving the Device Name screen unchanged stored the old default; treat that
+  // as no name of its own. A name the reader typed is kept.
+  for (const char* oldDefault : {"CrossInk X3", "CrossInk X4", "CrossInk X4 Pro", "CrossInk"}) {
+    if (std::strcmp(deviceName, oldDefault) == 0) return getDefaultDeviceName();
+  }
   return isValidDeviceName(deviceName) ? deviceName : getDefaultDeviceName();
 }
 
@@ -500,6 +508,8 @@ void CrossPointSettings::toJson(JsonDocument& doc) const {
   // Images is a combined UI choice; retain the original persisted pair for compatibility.
   doc["imageRendering"] = imageRendering;
   doc["imageGrayscale"] = imageGrayscale;
+  doc["imageGrayscaleChosen"] = true;
+  doc["crossmoe"] = 1;  // stock CrossInk drops this, which is how its rewrite is recognized
 
   JsonArray displaySlots = doc["displayStatusBar"].to<JsonArray>();
   for (const auto item : displayStatusBar.slots) displaySlots.add(static_cast<uint8_t>(item));
@@ -515,6 +525,7 @@ void CrossPointSettings::toJson(JsonDocument& doc) const {
   // Library-local choices stay out of the settings catalog and Web Settings.
   doc["librarySortMethod"] = librarySortMethod;
   doc["librarySortDescending"] = librarySortDescending;
+  doc["bookmarkSortOrder"] = bookmarkSortOrder;
   doc["libraryListExpanded"] = libraryListExpanded;
   doc["recentBooksView"] = recentBooksView;
   doc["libraryShowSeries"] = libraryShowSeries;
@@ -551,14 +562,25 @@ void CrossPointSettings::toJson(JsonDocument& doc) const {
   doc["tiltPageTurnDirectionSchema"] = TILT_DIRECTION_SCHEMA_CURRENT;
   doc["clockDateHasBeenSynced"] = clockDateHasBeenSynced;
   doc["screenInverted"] = screenInverted;
+  doc["autoRotateLastOn"] = autoRotateLastOn;
+  if (darkModeAppliedBoundary != 0) doc["darkModeAppliedBoundary"] = darkModeAppliedBoundary;
   doc["pluginsEnabled"] = pluginsEnabled;
   doc["pluginHubPromptHidden"] = pluginHubPromptHidden;
+}
+
+bool CrossPointSettings::slideSwitchControlsDarkMode() const {
+#if FREEINK_DEVICE_PICCO
+  return gpio.hasToggleSwitch() && slideSwitchAction == static_cast<uint8_t>(SlideSwitchAction::NightMode);
+#else
+  return false;
+#endif
 }
 
 bool CrossPointSettings::fromJson(JsonVariantConst doc, bool importingCrossPoint) {
   std::lock_guard<std::mutex> lock(_mutex);
   // Old settings files must not retain a previously selected runtime override.
   wifiTransmitPower = 0;
+  batteryLogging = 0;
   bool needsResave = false;
   auto clamp = [](const uint8_t value, const uint8_t maxValue, const uint8_t fallback) {
     return value < maxValue ? value : fallback;
@@ -570,6 +592,10 @@ bool CrossPointSettings::fromJson(JsonVariantConst doc, bool importingCrossPoint
       ((doc["tiltPageTurnDirectionSchema"] | static_cast<uint8_t>(1)) < TILT_DIRECTION_SCHEMA_CURRENT);
   if (doc["statusBarChapterPageCount"].isNull()) applyLegacyStatusBarSettings(*this);
   screenInverted = clamp(doc["screenInverted"] | screenInverted, 2, screenInverted);
+  autoRotateLastOn = doc["autoRotateLastOn"] | static_cast<uint8_t>(AUTO_ROTATE_ALL);
+  if (autoRotateLastOn == AUTO_ROTATE_OFF || autoRotateLastOn > AUTO_ROTATE_SIDEWAYS)
+    autoRotateLastOn = AUTO_ROTATE_ALL;
+  darkModeAppliedBoundary = doc["darkModeAppliedBoundary"] | uint64_t{0};
 
   forEachBaseSetting([&](const SettingInfo& info) {
     if (!info.key || (!info.valuePtr && !info.value16Ptr && !info.stringOffset)) return;
@@ -677,9 +703,19 @@ bool CrossPointSettings::fromJson(JsonVariantConst doc, bool importingCrossPoint
     this->*(info.valuePtr) = value;
   });
 
+  // Resave a file without the CrossMoe marker, which also writes the settings copy.
+  if (doc["crossmoe"].isNull()) needsResave = true;
+
   // The dynamic Images setting is intentionally absent from the generic field loop.
   imageRendering = clamp(doc["imageRendering"] | imageRendering, IMAGE_RENDERING_COUNT, imageRendering);
-  imageGrayscale = clamp(doc["imageGrayscale"] | imageGrayscale, 2, imageGrayscale);
+  // CrossMoe: black and white is the default. Gray saved before the choice existed (no marker)
+  // moves to it once; a gray choice made since then is kept.
+  if (doc["imageGrayscaleChosen"].isNull()) {
+    imageGrayscale = 0;
+    needsResave = true;
+  } else {
+    imageGrayscale = clamp(doc["imageGrayscale"] | imageGrayscale, 2, imageGrayscale);
+  }
 
   // Retire the old blanket touch gate. Its saved value must not leave hidden restrictions.
   disablePageTurnGestures = clamp(doc["disablePageTurnGestures"] | uint8_t{0}, 2, 0);
@@ -762,6 +798,7 @@ bool CrossPointSettings::fromJson(JsonVariantConst doc, bool importingCrossPoint
   };
   readLibraryChoice("librarySortMethod", librarySortMethod, 7);
   readLibraryChoice("librarySortDescending", librarySortDescending, 2);
+  readLibraryChoice("bookmarkSortOrder", bookmarkSortOrder, 4);
   readLibraryChoice("libraryListExpanded", libraryListExpanded, 2);
   // A missing or corrupt legacy choice uses List, even if this object loaded another document earlier.
   recentBooksView = RECENT_BOOKS_LIST;
@@ -1054,7 +1091,9 @@ bool CrossPointSettings::saveToFile() const {
   JsonDocument doc;
   toJson(doc);
   WifiTransmitPower::setLimit(doc["wifiTransmitPower"] | uint8_t{0});
-  return PersistableStoreBase::writeDocToFileAtomic(SETTINGS_FILE_JSON, doc);
+  if (!PersistableStoreBase::writeDocToFileAtomic(SETTINGS_FILE_JSON, doc)) return false;
+  SettingsKeep::save(doc);
+  return true;
 }
 
 bool CrossPointSettings::loadFromFile() {
@@ -1064,6 +1103,13 @@ bool CrossPointSettings::loadFromFile() {
   auto loadJsonSettings = [this](const char* path, bool migrateToCurrentPath) -> JsonLoadStatus {
     JsonDocument doc;
     if (PersistableStoreBase::readDocFromFile(path, doc)) {
+      if (!migrateToCurrentPath && doc["crossmoe"].isNull()) {
+        // Nothing is loaded yet, so this document holds the defaults stock resets to.
+        JsonDocument defaults;
+        toJson(defaults);
+        // With a copy present the file came back from stock, which keeps the gray choice.
+        if (SettingsKeep::restore(doc, defaults)) doc["imageGrayscaleChosen"] = true;
+      }
       bool result = false;
       bool resave = false;
       {

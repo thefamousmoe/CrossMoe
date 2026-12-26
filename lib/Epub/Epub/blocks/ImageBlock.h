@@ -13,6 +13,7 @@ class ImageBlock final : public Block {
   ~ImageBlock() override = default;
 
   const std::string& getImagePath() const { return imagePath; }
+  const std::string& getSourcePath() const { return sourcePath; }
   int16_t getWidth() const { return width; }
   int16_t getHeight() const { return height; }
 
@@ -36,6 +37,21 @@ class ImageBlock final : public Block {
   bool isEmpty() override { return false; }
 
   bool render(GfxRenderer& renderer, const int x, const int y, const bool foregroundBlack, bool imageGrayscale = true);
+  // Decode the original image at an arbitrary size for the zoom viewer. x/y may
+  // be negative: the decoders clip to the screen, so this draws one viewport of
+  // a larger-than-screen image. Never reads or writes the page pixel cache.
+  bool renderScaled(GfxRenderer& renderer, int x, int y, int drawWidth, int drawHeight, bool grayscale) const;
+  // Zoom viewer cache: decode the whole image once at drawWidth x drawHeight
+  // into a 2-bit gray file on the SD card, then draw any screen-sized window of
+  // it without decoding again.
+  bool buildZoomCache(GfxRenderer& renderer, const std::string& cachePath, int drawWidth, int drawHeight,
+                      bool grayscale = true) const;
+  // True when a complete zoom copy of this size is already on the SD card.
+  static bool hasZoomCache(const std::string& cachePath, int drawWidth, int drawHeight);
+  static bool renderZoomCache(GfxRenderer& renderer, const std::string& cachePath, int x, int y, int drawWidth,
+                              int drawHeight, bool grayscale = true);
+  // Pixel size of the original picture, for capping zoom at its real detail.
+  bool sourceDimensions(int& width, int& height) const;
   bool serialize(Print& file);
   static std::unique_ptr<ImageBlock> deserialize(FsFile& file);
 

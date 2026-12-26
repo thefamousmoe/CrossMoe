@@ -3,6 +3,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <functional>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -39,6 +40,9 @@ struct ReaderStatusBarContent {
   int chapterPageCount = 0;
   int stablePage = 0;
   int stablePageCount = 0;
+  // Unset outside a tracked EPUB session; zero means the estimate is not ready yet.
+  std::optional<uint32_t> sessionWpm;
+  std::optional<uint32_t> bookWpm;
   const char* bookTitle = nullptr;
   const char* chapterTitle = nullptr;
   const char* timeLeftBook = nullptr;
@@ -270,7 +274,7 @@ class BaseTheme {
   virtual ~BaseTheme() = default;
 
   // Component drawing methods
-  void drawProgressBar(const GfxRenderer& renderer, Rect rect, size_t current, size_t total) const;
+  static void drawProgressBar(const GfxRenderer& renderer, Rect rect, size_t current, size_t total);
   void drawBatteryLeft(const GfxRenderer& renderer, Rect rect, uint16_t percentage, bool showPercentage = true,
                        bool foregroundBlack = true,
                        int fontId = SMALL_FONT_ID) const;  // Left aligned (reader mode)
@@ -283,7 +287,12 @@ class BaseTheme {
   // an empty string clears an inactive slot, and nullptr preserves the existing
   // background without drawing or registering a target.
   virtual void drawButtonHints(GfxRenderer& renderer, const char* btn1, const char* btn2, const char* btn3,
-                               const char* btn4, bool allowInvertedText = false) const;
+                               const char* btn4, bool allowInvertedText = false,
+                               const char* trailingCaption = nullptr) const;
+  // Draws a drawButtonHints() trailing caption (such as a match count) just
+  // right of the last hint box, in portrait coordinates; the small font is used
+  // when the normal one does not fit before the screen edge.
+  static void drawHintsCaption(GfxRenderer& renderer, const char* caption, int lastBoxRight, int boxY, int boxHeight);
   virtual void drawSideButtonHints(const GfxRenderer& renderer, const char* topBtn, const char* bottomBtn) const;
   virtual int getMenuRowHeight(const GfxRenderer& renderer) const;
   virtual int getListRowStep(bool hasSubtitle, int rowHeightScale = 1) const;

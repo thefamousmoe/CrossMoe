@@ -1,9 +1,5 @@
 #include "BaseTheme.h"
 
-#if FREEINK_DEVICE_PICCO && CROSSINK_BATTERY_DIAG_LOG
-#include "util/BatteryDiagnosticLog.h"
-#endif
-
 #include <FreeInkUIGfxRenderer.h>
 #include <GfxRenderer.h>
 #include <HalClock.h>
@@ -32,6 +28,7 @@
 #include "components/UITheme.h"
 #include "components/UIThemeTokens.h"
 #include "fontIds.h"
+#include "util/BatteryDiagnosticLog.h"
 
 // Internal constants
 namespace {
@@ -135,8 +132,7 @@ Rect BaseTheme::buttonMenuTouchTarget(const Rect rowRect, const Rect menuRect, c
   return Rect{rowRect.x, touchTop, rowRect.width, std::max(rowBottom, menuBottom) - touchTop};
 }
 
-void BaseTheme::drawProgressBar(const GfxRenderer& renderer, Rect rect, const size_t current,
-                                const size_t total) const {
+void BaseTheme::drawProgressBar(const GfxRenderer& renderer, Rect rect, const size_t current, const size_t total) {
   if (total == 0) {
     return;
   }
@@ -159,7 +155,7 @@ void BaseTheme::drawProgressBar(const GfxRenderer& renderer, Rect rect, const si
 }
 
 void BaseTheme::drawButtonHints(GfxRenderer& renderer, const char* btn1, const char* btn2, const char* btn3,
-                                const char* btn4, const bool allowInvertedText) const {
+                                const char* btn4, const bool allowInvertedText, const char* trailingCaption) const {
   if (gpio.hasTouch()) return;
 
   const GfxRenderer::Orientation orig_orientation = renderer.getOrientation();
@@ -178,15 +174,43 @@ void BaseTheme::drawButtonHints(GfxRenderer& renderer, const char* btn1, const c
   constexpr int wideButtonPositions[] = {38, 154, 268, 384};
   const int* buttonPositions = renderer.getScreenWidth() >= 528 ? wideButtonPositions : narrowButtonPositions;
   const char* labels[] = {btn1, btn2, btn3, btn4};
+  int widths[] = {buttonWidth, buttonWidth, buttonWidth, buttonWidth};
+
+  // Optional short text (such as a match count) right after the last box.
+  // When it does not fit there, the small font is tried, then the last box
+  // gives up width (never below its own label plus padding).
+  const bool hasCaption = trailingCaption != nullptr && trailingCaption[0] != '\0';
+  int captionFont = UI_10_FONT_ID;
+  int captionWidth = 0;
+  if (hasCaption) {
+    const auto edges = renderer.getViewableInsets().rotated(static_cast<unsigned>(renderer.getOrientation())).edges;
+    const int lastRight = UITheme::getHintSafeX(renderer, buttonPositions[3], buttonWidth) + buttonWidth;
+    const int room = renderer.getScreenWidth() - static_cast<int>(edges[1]) - lastRight - 8;
+    captionWidth = renderer.getTextWidth(captionFont, trailingCaption);
+    if (captionWidth > room) {
+      captionFont = SMALL_FONT_ID;
+      captionWidth = renderer.getTextWidth(captionFont, trailingCaption);
+    }
+    if (captionWidth > room) {
+      const int labelWidth = labels[3] ? renderer.getTextWidth(UI_10_FONT_ID, labels[3]) : 0;
+      widths[3] = std::max(labelWidth + 12, buttonWidth - (captionWidth - room));
+    }
+  }
 
   for (int i = 0; i < 4; i++) {
     const int x = UITheme::getHintSafeX(renderer, buttonPositions[i], buttonWidth);
     if (labels[i] != nullptr && labels[i][0] != '\0') {
-      TouchRegistry::getInstance().add(Rect{x, pageHeight - buttonY, buttonWidth, buttonHeight}, i,
+      TouchRegistry::getInstance().add(Rect{x, pageHeight - buttonY, widths[i], buttonHeight}, i,
                                        TouchRegistry::Button);
-      renderer.fillRect(x, pageHeight - buttonY, buttonWidth, buttonHeight, false);
-      renderer.drawRect(x, pageHeight - buttonY, buttonWidth, buttonHeight);
+      renderer.fillRect(x, pageHeight - buttonY, widths[i], buttonHeight, false);
+      renderer.drawRect(x, pageHeight - buttonY, widths[i], buttonHeight);
     }
+  }
+  if (hasCaption) {
+    const int x = UITheme::getHintSafeX(renderer, buttonPositions[3], buttonWidth) + widths[3] + 4;
+    const int y = pageHeight - buttonY + std::max(1, (buttonHeight - renderer.getTextHeight(captionFont)) / 2);
+    renderer.fillRect(x - 2, pageHeight - buttonY, captionWidth + 4, buttonHeight, false);
+    renderer.drawText(captionFont, x, y, trailingCaption);
   }
 
   renderer.setOrientation(invertText ? GfxRenderer::Orientation::PortraitInverted : GfxRenderer::Orientation::Portrait);
@@ -196,13 +220,31 @@ void BaseTheme::drawButtonHints(GfxRenderer& renderer, const char* btn1, const c
   for (int i = 0; i < 4; i++) {
     if (labels[i] != nullptr && labels[i][0] != '\0') {
       const int x = buttonPositions[invertText ? 3 - i : i];
+      const int boxWidth = widths[invertText ? 3 - i : i];
       const int textWidth = renderer.getTextWidth(UI_10_FONT_ID, labels[i]);
-      const int textX = UITheme::getHintSafeX(renderer, x + (buttonWidth - 1 - textWidth) / 2, textWidth);
+      const int textX = UITheme::getHintSafeX(renderer, x + (boxWidth - 1 - textWidth) / 2, textWidth);
       renderer.drawText(UI_10_FONT_ID, textX, textY, labels[i]);
     }
   }
 
   renderer.setOrientation(orig_orientation);
+}
+
+void BaseTheme::drawHintsCaption(GfxRenderer& renderer, const char* caption, const int lastBoxRight, const int boxY,
+                                 const int boxHeight) {
+  if (caption == nullptr || caption[0] == '\0') return;
+  const auto edges = renderer.getViewableInsets().rotated(static_cast<unsigned>(renderer.getOrientation())).edges;
+  const int room = renderer.getScreenWidth() - static_cast<int>(edges[1]) - lastBoxRight - 8;
+  int fontId = UI_10_FONT_ID;
+  int width = renderer.getTextWidth(fontId, caption);
+  if (width > room) {
+    fontId = SMALL_FONT_ID;
+    width = renderer.getTextWidth(fontId, caption);
+  }
+  const int x = lastBoxRight + 4;
+  const int y = boxY + std::max(1, (boxHeight - renderer.getTextHeight(fontId)) / 2);
+  renderer.fillRect(x - 2, boxY, width + 4, boxHeight, false);
+  renderer.drawText(fontId, x, y, caption);
 }
 
 void BaseTheme::drawSideButtonHints(const GfxRenderer& renderer, const char* topBtn, const char* bottomBtn) const {
@@ -211,7 +253,7 @@ void BaseTheme::drawSideButtonHints(const GfxRenderer& renderer, const char* top
   const int screenWidth = renderer.getScreenWidth();
   constexpr int buttonWidth = BaseMetrics::values.sideButtonHintsWidth;  // Width on screen (height when rotated)
   constexpr int buttonHeight = 80;                                       // Height on screen (width when rotated)
-  constexpr int buttonMargin = 4;
+  constexpr int buttonMargin = UITheme::SIDE_BUTTON_HINT_MARGIN;
 
   if (deviceHasEdgeSideButtons(gpio)) {
     // Edge-button layout (X3, X4 Pro): Up on left side, Down on right side, positioned higher
@@ -460,8 +502,6 @@ void BaseTheme::drawHeader(const GfxRenderer& renderer, Rect rect, const char* t
 }
 
 void BaseTheme::drawSubHeader(const GfxRenderer& renderer, Rect rect, const char* label, const char* rightLabel) const {
-  constexpr int underlineHeight = 2;  // Height of selection underline
-  constexpr int underlineGap = 4;     // Gap between text and underline
   constexpr int maxListValueWidth = 200;
 
   int currentX = rect.x + BaseMetrics::values.contentSidePadding;
@@ -936,6 +976,14 @@ void BaseTheme::drawReaderStatusBar(const GfxRenderer& renderer, const ReaderSta
         return content.timeLeftBook;
       case ReaderStatusBarItem::TimeLeftChapter:
         return content.timeLeftChapter;
+      case ReaderStatusBarItem::SessionWpm:
+      case ReaderStatusBarItem::BookWpm: {
+        const auto& wpm = item == ReaderStatusBarItem::SessionWpm ? content.sessionWpm : content.bookWpm;
+        if (!wpm) return nullptr;
+        if (*wpm == 0) return tr(STR_STATUS_BAR_WPM_PENDING);
+        snprintf(scratch, len, tr(STR_STATUS_BAR_WPM_FORMAT), static_cast<unsigned long>(*wpm));
+        return scratch;
+      }
       case ReaderStatusBarItem::ChapterPageCount:
         if (!content.showProgress || content.chapterPageCount <= 0) return nullptr;
         snprintf(scratch, len, "%s%d/%d", content.pageCountEstimated ? "~" : "", content.chapterPage,

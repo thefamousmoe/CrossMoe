@@ -1,11 +1,17 @@
 #include "EpubReaderBookmarkListActivity.h"
 
+#include <Epub.h>
 #include <GfxRenderer.h>
 #include <I18n.h>
+#include <Logging.h>
+#include <Memory.h>
 
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
 
+#include "../util/KeyboardEntryActivity.h"
+#include "CrossPointSettings.h"
 #include "FilenameFontSystem.h"
 #include "MappedInputManager.h"
 #include "ReaderUtils.h"
@@ -18,11 +24,14 @@ namespace fui = freeink::ui;
 namespace {
 constexpr fui::ActionId ACTION_ROW = 1;
 constexpr fui::ActionId ACTION_DELETE = 2;
+
 }  // namespace
 
-EpubReaderBookmarkListActivity::EpubReaderBookmarkListActivity(GfxRenderer& renderer, MappedInputManager& mappedInput)
+EpubReaderBookmarkListActivity::EpubReaderBookmarkListActivity(GfxRenderer& renderer, MappedInputManager& mappedInput,
+                                                               std::shared_ptr<Epub> epub)
     : Activity("EpubReaderBookmarkList", renderer, mappedInput),
       bookmarks(BOOKMARKS.getBookmarks()),
+      epub(std::move(epub)),
       uiTarget(makeUiTarget(renderer)),
       app(uiTarget, uiTarget.deviceContext()) {}
 
@@ -30,11 +39,14 @@ void EpubReaderBookmarkListActivity::onEnter() {
   Activity::onEnter();
   {
     RenderLock lock(*this);
-    filenameFontSystem.ensureLoaded(renderer);
+    filenameFontSystem.refreshIfLoaded(renderer);
   }
   selectedIndex = 0;
   topIndex = 0;
   visibleRows = 1;
+  moving = false;
+  pendingAction = MenuAction::None;
+  applySort();
   uiReady = false;
   applySharedUiTheme(app, uiTarget);
   app.on(ACTION_ROW, &EpubReaderBookmarkListActivity::onRowEvent, this);
@@ -43,11 +55,164 @@ void EpubReaderBookmarkListActivity::onEnter() {
   requestUpdate();
 }
 
-void EpubReaderBookmarkListActivity::onExit() { Activity::onExit(); }
+void EpubReaderBookmarkListActivity::onExit() {
+  // Leaving mid-move (sleep, or Back held) is a cancel.
+  if (moving) finishMove(false);
+  Activity::onExit();
+}
+
+EpubReaderBookmarkListActivity::Sort EpubReaderBookmarkListActivity::currentSort() const {
+  return static_cast<Sort>(BOOKMARKS.sortOrder(SETTINGS.bookmarkSortOrder));
+}
+
+size_t EpubReaderBookmarkListActivity::recordAt(const int row) const {
+  if (rowOrder && rowOrderCount == bookmarks.size()) return rowOrder[row];
+  return static_cast<size_t>(row);
+}
+
+void EpubReaderBookmarkListActivity::applySort() {
+  rowOrder = bookmarksort::makeRowOrder(bookmarks, currentSort());
+  rowOrderCount = rowOrder ? bookmarks.size() : 0;
+}
+
+// Selects the row that shows this record and scrolls it into view.
+void EpubReaderBookmarkListActivity::showRecord(const size_t record) {
+  applySort();
+  const int total = static_cast<int>(bookmarks.size());
+  for (int row = 0; row < total; ++row) {
+    if (recordAt(row) == record) {
+      selectedIndex = row;
+      break;
+    }
+  }
+  topIndex = followListSelection(selectedIndex, topIndex, visibleRows, total);
+  requestUpdate();
+}
+
+void EpubReaderBookmarkListActivity::setSort(const Sort sort) {
+  if (bookmarks.empty()) return;
+  const size_t record = recordAt(selectedIndex);
+  if (sort != currentSort() && !BOOKMARKS.setSortOrder(static_cast<uint8_t>(sort))) {
+    LOG_ERR("BKL", "Cannot save bookmark sort");
+  }
+  showRecord(record);
+}
+
+void EpubReaderBookmarkListActivity::showOptionsMenu() {
+  swipeDelete.close();
+  if (bookmarks.empty() || selectedIndex < 0 || selectedIndex >= static_cast<int>(bookmarks.size())) return;
+  const StrId sortNames[] = {StrId::STR_CUSTOM, StrId::STR_BOOK_ORDER, StrId::STR_SORT_A_TO_Z, StrId::STR_SORT_Z_TO_A};
+  char sortLabel[64];
+  snprintf(sortLabel, sizeof(sortLabel), "%s: %s", tr(STR_SORT), I18N.get(sortNames[static_cast<int>(currentSort())]));
+  const char* options[] = {tr(STR_RENAME), tr(STR_MOVE), tr(STR_DELETE), sortLabel};
+  confirmPopup.show(tr(STR_OPTIONS), options, 4, 0, [this](const int optionIndex) {
+    constexpr MenuAction actions[] = {MenuAction::Rename, MenuAction::Move, MenuAction::Delete, MenuAction::ChooseSort};
+    if (optionIndex >= 0 && optionIndex < 4) pendingAction = actions[optionIndex];
+  });
+  requestUpdate();
+}
+
+void EpubReaderBookmarkListActivity::runMenuAction() {
+  const MenuAction action = pendingAction;
+  pendingAction = MenuAction::None;
+  switch (action) {
+    case MenuAction::Rename:
+      renameSelectedBookmark();
+      break;
+    case MenuAction::Move:
+      startMove();
+      break;
+    case MenuAction::Delete:
+      showBookmarkDeletePopup();
+      break;
+    case MenuAction::ChooseSort:
+      showSortMenu();
+      break;
+    case MenuAction::None:
+      break;
+  }
+}
+
+void EpubReaderBookmarkListActivity::showSortMenu() {
+  static constexpr Sort sorts[] = {Sort::BookOrder, Sort::Custom, Sort::AToZ, Sort::ZToA};
+  const char* options[] = {tr(STR_BOOK_ORDER), tr(STR_CUSTOM), tr(STR_SORT_A_TO_Z), tr(STR_SORT_Z_TO_A)};
+  int current = 0;
+  for (int i = 0; i < 4; ++i)
+    if (sorts[i] == currentSort()) current = i;
+  confirmPopup.show(tr(STR_SORT), options, 4, current, [this](const int optionIndex) {
+    if (optionIndex >= 0 && optionIndex < 4) setSort(sorts[optionIndex]);
+  });
+  requestUpdate();
+}
+
+void EpubReaderBookmarkListActivity::renameSelectedBookmark() {
+  const size_t record = recordAt(selectedIndex);
+  const Bookmark& bookmark = bookmarks[record];
+  // Start empty for page text: erasing a whole passage with buttons is slow.
+  const char* current = (bookmark.timestamp & BOOKMARK_FLAG_RENAMED) ? bookmark.snippet : "";
+  auto keyboard = makeUniqueNoThrow<KeyboardEntryActivity>(renderer, mappedInput, tr(STR_RENAME), current,
+                                                           BOOKMARK_SNIPPET_MAX - 1, InputType::Text, 1);
+  if (!keyboard) {
+    LOG_ERR("BKL", "OOM: bookmark rename keyboard");
+    return;
+  }
+  startActivityForResult(std::move(keyboard), [this, record](const ActivityResult& result) {
+    if (result.isCancelled) return;
+    const auto* input = std::get_if<KeyboardResult>(&result.data);
+    if (!input) {
+      LOG_ERR("BKL", "Rename returned an unexpected result");
+      return;
+    }
+    RenderLock lock(*this);
+    if (!BOOKMARKS.renameBookmark(record, input->text.c_str())) LOG_ERR("BKL", "Cannot save bookmark name");
+    showRecord(record);
+  });
+}
+
+void EpubReaderBookmarkListActivity::startMove() {
+  // Only the custom order can be rearranged; its saved arrangement is kept.
+  setSort(Sort::Custom);
+  moving = true;
+  moveOrigin = selectedIndex;
+}
+
+void EpubReaderBookmarkListActivity::moveSelectedTo(const int row) {
+  if (!BOOKMARKS.moveBookmark(static_cast<size_t>(selectedIndex), static_cast<size_t>(row))) return;
+  selectedIndex = row;
+  topIndex = followListSelection(selectedIndex, topIndex, visibleRows, static_cast<int>(bookmarks.size()));
+  requestUpdate();
+}
+
+void EpubReaderBookmarkListActivity::finishMove(const bool keep) {
+  if (!keep) moveSelectedTo(moveOrigin);
+  moving = false;
+  BOOKMARKS.saveToFile();
+  requestUpdate();
+}
+
+void EpubReaderBookmarkListActivity::handleMoveInput() {
+  if (mappedInput.wasReleased(MappedInputManager::Button::Back)) {
+    finishMove(false);
+    return;
+  }
+  if (mappedInput.wasReleased(MappedInputManager::Button::Confirm)) {
+    finishMove(true);
+    return;
+  }
+  const int total = static_cast<int>(bookmarks.size());
+  buttonNavigator.onNextRelease([this, total] { moveSelectedTo(ButtonNavigator::nextIndex(selectedIndex, total)); });
+  buttonNavigator.onPreviousRelease(
+      [this, total] { moveSelectedTo(ButtonNavigator::previousIndex(selectedIndex, total)); });
+  buttonNavigator.onNextContinuous(
+      [this, total] { moveSelectedTo(ButtonNavigator::nextPageIndex(selectedIndex, total, visibleRows)); });
+  buttonNavigator.onPreviousContinuous(
+      [this, total] { moveSelectedTo(ButtonNavigator::previousPageIndex(selectedIndex, total, visibleRows)); });
+}
 
 void EpubReaderBookmarkListActivity::deleteSelectedBookmark() {
   if (bookmarks.empty() || selectedIndex < 0 || selectedIndex >= static_cast<int>(bookmarks.size())) return;
-  if (!BOOKMARKS.removeBookmarkAt(static_cast<size_t>(selectedIndex))) return;
+  if (!BOOKMARKS.removeBookmarkAt(recordAt(selectedIndex))) return;
+  applySort();
   if (bookmarks.empty())
     selectedIndex = 0;
   else if (selectedIndex >= static_cast<int>(bookmarks.size()))
@@ -59,10 +224,8 @@ void EpubReaderBookmarkListActivity::deleteSelectedBookmark() {
 void EpubReaderBookmarkListActivity::showBookmarkDeletePopup() {
   swipeDelete.close();
   if (bookmarks.empty() || selectedIndex < 0 || selectedIndex >= static_cast<int>(bookmarks.size())) return;
-  confirmingDelete = true;
   const char* options[] = {tr(STR_CANCEL), tr(STR_DELETE)};
   confirmPopup.show(tr(STR_CONFIRM_DELETE_BOOKMARK), options, 2, 0, [this](const int optionIndex) {
-    confirmingDelete = false;
     if (optionIndex == 1) deleteSelectedBookmark();
     requestUpdate();
   });
@@ -72,14 +235,14 @@ void EpubReaderBookmarkListActivity::showBookmarkDeletePopup() {
 
 void EpubReaderBookmarkListActivity::selectBookmark() {
   if (bookmarks.empty() || selectedIndex < 0 || selectedIndex >= static_cast<int>(bookmarks.size())) return;
-  setResult(BookmarkResult{bookmarks[selectedIndex].spineIndex, bookmarks[selectedIndex].progress,
-                           bookmarks[selectedIndex].paragraphIndex});
+  const Bookmark& bookmark = bookmarks[recordAt(selectedIndex)];
+  setResult(BookmarkResult{bookmark.spineIndex, bookmark.progress, bookmark.paragraphIndex});
   finish();
 }
 
 void EpubReaderBookmarkListActivity::onDeleteEvent(const fui::ActionEvent& event, void* user) {
   auto* self = static_cast<EpubReaderBookmarkListActivity*>(user);
-  if (event.value < 0 || event.value != self->swipeDelete.index ||
+  if (self->moving || event.value < 0 || event.value != self->swipeDelete.index ||
       event.value >= static_cast<int>(self->bookmarks.size()))
     return;
   self->selectedIndex = event.value;
@@ -89,11 +252,11 @@ void EpubReaderBookmarkListActivity::onDeleteEvent(const fui::ActionEvent& event
 
 void EpubReaderBookmarkListActivity::onRowEvent(const fui::ActionEvent& event, void* user) {
   auto* self = static_cast<EpubReaderBookmarkListActivity*>(user);
-  if (event.value < 0 || event.value >= static_cast<int16_t>(self->bookmarks.size())) return;
+  if (self->moving || event.value < 0 || event.value >= static_cast<int16_t>(self->bookmarks.size())) return;
   self->selectedIndex = event.value;
   if (event.longPress) {
     self->app.clearTapFlash();
-    self->showBookmarkDeletePopup();
+    self->showOptionsMenu();
     return;
   }
   self->app.clearTapFlash();
@@ -101,16 +264,21 @@ void EpubReaderBookmarkListActivity::onRowEvent(const fui::ActionEvent& event, v
 }
 
 void EpubReaderBookmarkListActivity::loop() {
+  if (finishForReaderDetourHold()) return;  // Back held: straight back to the reading page
   RenderLock lock(*this);
-  if (confirmPopup.handleInput(mappedInput, [this] { requestUpdate(); })) return;
-  if (confirmingDelete) {
-    confirmingDelete = false;
-    requestUpdate();
+  if (confirmPopup.handleInput(mappedInput, [this] { requestUpdate(); })) {
+    if (pendingAction != MenuAction::None) runMenuAction();
     return;
   }
-  const auto& metrics = UITheme::getInstance().getMetrics();
   const Rect safe = UITheme::getInstance().getScreenSafeArea(renderer, true, false);
   const Rect header = TouchHeaderBackButton::headerRect(renderer, mappedInput, safe);
+  if (moving) {
+    if (TouchHeaderBackButton::wasTapped(mappedInput, header))
+      finishMove(false);
+    else
+      handleMoveInput();
+    return;
+  }
   if (TouchHeaderBackButton::wasTapped(mappedInput, header) ||
       mappedInput.wasReleased(MappedInputManager::Button::Back)) {
     ActivityResult result;
@@ -121,7 +289,7 @@ void EpubReaderBookmarkListActivity::loop() {
   }
   if (!bookmarks.empty() && mappedInput.isPressed(MappedInputManager::Button::Confirm) &&
       mappedInput.getHeldTime() >= ReaderUtils::DELETE_HOLD_MS) {
-    showBookmarkDeletePopup();
+    showOptionsMenu();
     return;
   }
   if (uiReady) {
@@ -177,12 +345,13 @@ void EpubReaderBookmarkListActivity::loop() {
 void EpubReaderBookmarkListActivity::provideRow(void* user, const uint16_t index, fui::ListItem& item) {
   auto* self = static_cast<EpubReaderBookmarkListActivity*>(user);
   if (index >= self->bookmarks.size()) return;
-  const Bookmark& bookmark = self->bookmarks[index];
-  snprintf(self->rowProgress, sizeof(self->rowProgress), "%d%%",
-           static_cast<int>(std::lround(bookmark.progress * 100.0)));
-  item.label = bookmark.snippet[0] != '\0'
-                   ? bookmark.snippet
-                   : (bookmark.chapterTitle[0] != '\0' ? bookmark.chapterTitle : tr(STR_UNKNOWN_CHAPTER));
+  const Bookmark& bookmark = self->bookmarks[self->recordAt(index)];
+  // Whole-book percent when the book is loaded; otherwise the saved spot
+  // within its chapter.
+  const float shown =
+      self->epub ? self->epub->calculateProgress(bookmark.spineIndex, bookmark.progress) : bookmark.progress;
+  snprintf(self->rowProgress, sizeof(self->rowProgress), "%d%%", static_cast<int>(std::lround(shown * 100.0)));
+  item.label = bookmarksort::rowLabel(bookmark);
   if (bookmark.snippet[0] != '\0') {
     item.subtitle = bookmark.chapterTitle[0] != '\0' ? bookmark.chapterTitle : tr(STR_UNKNOWN_CHAPTER);
   }
@@ -228,20 +397,21 @@ void EpubReaderBookmarkListActivity::buildListScreen(UiApp::ScreenType& screen) 
 
 void EpubReaderBookmarkListActivity::render(RenderLock&&) {
   renderer.clearScreen();
-  const auto& metrics = UITheme::getInstance().getMetrics();
   const Rect safe = UITheme::getInstance().getScreenSafeArea(renderer, true, false);
   const Rect header = TouchHeaderBackButton::headerRect(renderer, mappedInput, safe);
+  const char* title = moving ? tr(STR_MOVE) : tr(STR_BOOKMARKS);
   if (mappedInput.hasTouchHardware()) {
-    TouchHeaderBackButton::draw(renderer, uiTarget, header, tr(STR_BOOKMARKS), true);
+    TouchHeaderBackButton::draw(renderer, uiTarget, header, title, true);
   } else {
-    GUI.drawHeader(renderer, header, tr(STR_BOOKMARKS), nullptr, true);
+    GUI.drawHeader(renderer, header, title, nullptr, true);
   }
   uiReady = false;
   renderUiApp(app, uiTarget);
   uiReady = true;
   if (confirmPopup.processRender(renderer, mappedInput)) return;
-  const auto labels = mappedInput.mapLabels(mappedInput.withBackArrow(tr(STR_BACK)),
-                                            bookmarks.empty() ? "" : tr(STR_SELECT), tr(STR_DIR_UP), tr(STR_DIR_DOWN));
+  const auto back = moving ? MappedInputManager::Label(tr(STR_CANCEL)) : mappedInput.withBackArrow(tr(STR_BACK));
+  const char* confirm = moving ? tr(STR_DONE) : (bookmarks.empty() ? "" : tr(STR_SELECT));
+  const auto labels = mappedInput.mapLabels(back, confirm, tr(STR_DIR_UP), tr(STR_DIR_DOWN));
   GUI.drawButtonHints(renderer, labels.btn1, labels.btn2, labels.btn3, labels.btn4, true);
   renderer.displayBuffer();
 }

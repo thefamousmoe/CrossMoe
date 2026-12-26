@@ -4,8 +4,10 @@
 #include <FontCacheManager.h>
 #include <FreeInkUIIcon.h>
 #include <GfxRenderer.h>
+#include <HalDisplay.h>
 #include <HalGPIO.h>
 #include <HalStorage.h>
+#include <HalTiltSensor.h>
 #include <I18n.h>
 #include <Logging.h>
 #include <Memory.h>
@@ -19,6 +21,7 @@
 #include <cstring>
 #include <iterator>
 
+#include "AutoPageTurnInterval.h"
 #include "CrossPointSettings.h"
 #include "CrossPointState.h"
 #include "DeviceCapabilities.h"
@@ -449,7 +452,8 @@ EpubReaderDrawerActivity::EpubReaderDrawerActivity(
     GlobalSettingsEditCallback endGlobalSettingsEditCallback, void* endGlobalSettingsEditContext,
     const char* dictionaryFontFamilyName, const uint8_t dictionaryFontPointSize, const bool hasDictionaryFontOverride,
     DictionaryFontChangedCallback dictionaryFontChangedCallback, void* dictionaryFontChangedContext,
-    const ReaderDrawerState initialState, std::unique_ptr<EpubReaderPreviewModel> ownedPreviewModel)
+    const ReaderDrawerState& initialState, std::unique_ptr<EpubReaderPreviewModel> ownedPreviewModel,
+    const bool hasBookReaderOverrides)
     : Activity("EpubReaderDrawer", renderer, mappedInput),
       epub(std::move(epub)),
       previewModel(previewModel),
@@ -474,9 +478,10 @@ EpubReaderDrawerActivity::EpubReaderDrawerActivity(
       isCurrentPageBookmarked(isCurrentPageBookmarked),
       isBookCompleted(isBookCompleted),
       showReadingPaceReset(showReadingPaceReset),
+      hasBookReaderOverrides(hasBookReaderOverrides),
       automaticPageTurnActive(automaticPageTurnActive),
-      autoPageTurnIntervalSeconds(std::clamp(autoPageTurnIntervalSeconds, READER_AUTO_PAGE_TURN_MIN_SECONDS,
-                                             READER_AUTO_PAGE_TURN_MAX_SECONDS)),
+      autoPageTurnIntervalSeconds(
+          autoPageTurnInterval::secondsFor(autoPageTurnInterval::slotFor(autoPageTurnIntervalSeconds))),
       state(initialState),
       draft(captureSettings()),
       sourceSettings(draft),
@@ -505,22 +510,28 @@ EpubReaderDrawerActivity::EpubReaderDrawerActivity(
   previewDirty = !mappedInput.hasTouchHardware();
 }
 
+void EpubReaderDrawerActivity::refreshRootRows() {
+  const ReaderDrawerCatalog catalog = makeReaderDrawerCatalog(
+      {hasFootnotes, hasDictionary, hasBookmarks, hasClippings, showReadingPaceReset, stablePageCount > 0,
+       !mappedInput.hasTouchHardware(), globalStatsEnabled, bookStatsEnabled,
+       halTiltSensor.isAvailable(), hasBookReaderOverrides,
+       !mappedInput.hasTouchHardware() && CrossPointSettings::fadingFixSupported()});
+  for (size_t tab = 0; tab < rootRows.size(); ++tab) {
+    rootRows[tab].reserve(catalog[tab].count);
+    rootRows[tab].assign(catalog[tab].items.begin(), catalog[tab].items.begin() + catalog[tab].count);
+  }
+}
+
 void EpubReaderDrawerActivity::onEnter() {
   Activity::onEnter();
   // Only the full-screen button drawer displays the book/chapter summary.
   if (!mappedInput.hasTouchHardware()) {
     RenderLock lock(*this);
-    filenameFontSystem.ensureLoaded(renderer);
+    filenameFontSystem.refreshIfLoaded(renderer);
   }
   if (mappedInput.hasTouchHardware()) mappedInput.setReaderTouchscreenOverride(true);
 
-  const ReaderDrawerCatalog catalog = makeReaderDrawerCatalog(
-      {hasFootnotes, hasDictionary, hasBookmarks, hasClippings, showReadingPaceReset, stablePageCount > 0,
-       !mappedInput.hasTouchHardware(), globalStatsEnabled, bookStatsEnabled});
-  for (size_t tab = 0; tab < rootRows.size(); ++tab) {
-    rootRows[tab].reserve(catalog[tab].count);
-    rootRows[tab].assign(catalog[tab].items.begin(), catalog[tab].items.begin() + catalog[tab].count);
-  }
+  refreshRootRows();
   if (!mappedInput.hasTouchHardware()) {
     buttonFocusActive = state.pane != ReaderDrawerPane::Root;
     if (state.pane == ReaderDrawerPane::Root) {
@@ -680,18 +691,20 @@ void EpubReaderDrawerActivity::discoverDictionaries() {
 
 void EpubReaderDrawerActivity::commitSettings() {
   if (!settingsChanged) return;
-  if (!mappedInput.hasTouchHardware() && draft.sdFontFamilyName[0] != '\0' &&
-      (draft.sdFontFamilyName != lastGoodPreviewSettings.sdFontFamilyName ||
-       draft.readerFontPointSize != lastGoodPreviewSettings.readerFontPointSize)) {
-    // A queued preview may not have rendered before Back or an external exit.
-    // Save only an SD font whose preview already loaded and prewarmed.
-    LOG_ERR("ERDM", "Selected SD font was not previewed; retaining previous reader font");
-    restoreReaderDraftFont(draft, lastGoodPreviewSettings);
-    state.pendingFontIndex = -1;
-  }
+  // A render may still be borrowing SETTINGS to draw its preview. Let it
+  // restore the live settings before saving the book's final selection.
+  std::optional<RenderLock> lock;
+  if (!RenderLock::heldByCurrentTask()) lock.emplace();
+  if (!mappedInput.hasTouchHardware()) restoreUnpreviewedSdFamily(draft, lastGoodPreviewSettings);
   applySettings(draft);
   if (saveReaderSettingsCallback) {
-    saveReaderSettingsCallback(saveReaderSettingsContext);
+    const bool hasOverrides = saveReaderSettingsCallback(saveReaderSettingsContext);
+    // Leaving Safe Mode can restore saved choices for other fields.
+    draft = captureSettings();
+    if (hasBookReaderOverrides != hasOverrides) {
+      hasBookReaderOverrides = hasOverrides;
+      refreshRootRows();
+    }
   } else if (!SETTINGS.saveToFile()) {
     LOG_ERR("ERDM", "Failed to persist touch reader settings");
   }
@@ -775,8 +788,6 @@ void EpubReaderDrawerActivity::closeAndReturn(const bool cancelled, const EpubRe
 #endif
   const bool changed = didChangeSettings;
   commitSettings();
-  ownedPreviewModel.reset();
-  if (!mappedInput.hasTouchHardware()) previewModel = nullptr;
   MenuResult menu{cancelled ? -1 : static_cast<int>(action), draft.orientation, changed};
   menu.drawerState = state;
   menu.changeMask = changeMask;
@@ -845,9 +856,12 @@ void EpubReaderDrawerActivity::onSliderEvent(const fui::ActionEvent& event, void
         percentToByte(event.dragPermille, CrossPointSettings::MIN_SCREEN_MARGIN, CrossPointSettings::MAX_SCREEN_MARGIN),
         CrossPointSettings::MIN_SCREEN_MARGIN, CrossPointSettings::MAX_SCREEN_MARGIN);
   } else if (self->state.pane == ReaderDrawerPane::AutoPageTurn) {
-    self->autoPageTurnIntervalSeconds = static_cast<uint16_t>(tapValue(
-        percentToByte(event.dragPermille, READER_AUTO_PAGE_TURN_MIN_SECONDS, READER_AUTO_PAGE_TURN_MAX_SECONDS),
-        READER_AUTO_PAGE_TURN_MIN_SECONDS, READER_AUTO_PAGE_TURN_MAX_SECONDS));
+    const auto seconds =
+        autoPageTurnInterval::secondsFor(percentToByte(event.dragPermille, 0, autoPageTurnInterval::LAST_SLOT));
+    self->autoPageTurnIntervalSeconds = seconds == 0
+                                            ? 0
+                                            : static_cast<uint16_t>(tapValue(seconds, autoPageTurnInterval::MIN_SECONDS,
+                                                                             autoPageTurnInterval::MAX_SECONDS));
     self->requestUpdate();
     return;
   }
@@ -950,7 +964,7 @@ bool EpubReaderDrawerActivity::showsSamplePreview() const {
 }
 
 bool EpubReaderDrawerActivity::showsSamplePreviewAaNote(const ReaderSettingsDraft& settings) const {
-  return CROSSINK_APP_READER_SAMPLE_PREVIEW && state.pane == ReaderDrawerPane::FontFamily && settings.textAntiAliasing;
+  return state.pane == ReaderDrawerPane::FontFamily && settings.textAntiAliasing;
 }
 
 bool EpubReaderDrawerActivity::samplePreviewBesideControls() const {
@@ -980,7 +994,10 @@ void EpubReaderDrawerActivity::buildDrawer(UiApp::ScreenType& screen) {
   if (buttonDevice) {
     const Rect safe = UITheme::getInstance().getScreenSafeArea(renderer, true, false);
     const auto header = TouchHeaderBackButton::headerRect(renderer, mappedInput, safe);
-    const int summaryHeight = ReaderBookSummary::height(renderer, chapterTitle.c_str());
+    char progress[96];
+    formatReaderBookProgress(progress, sizeof(progress), chapterPage, chapterPageCount, chapterPageCountEstimated,
+                             percentSeed / 100);
+    const int summaryHeight = ReaderBookSummary::height(renderer, chapterTitle.c_str(), progress, timeLeft, safe.width);
     buttonHeaderHeight =
         static_cast<int16_t>(std::max(0, header.y + header.height + summaryHeight - screen.contentRect().y));
     screen.takeTop(buttonHeaderHeight);
@@ -1079,7 +1096,7 @@ void EpubReaderDrawerActivity::drawButtonBookHeader() {
   formatReaderBookProgress(progress, sizeof(progress), chapterPage, chapterPageCount, chapterPageCountEstimated,
                            percentSeed / 100);
   ReaderBookSummary::draw(renderer, Rect{safe.x, header.y + header.height, safe.width, 0}, chapterTitle.c_str(),
-                          progress);
+                          progress, timeLeft);
 }
 
 void EpubReaderDrawerActivity::buildTabBar(UiApp::ScreenType& screen, const fui::Rect rect, const bool drawBottomRule) {
@@ -1250,25 +1267,33 @@ void EpubReaderDrawerActivity::buildSpacingPane(UiApp::ScreenType& screen) {
   line.decrement = ACTION_STEP;
   line.increment = ACTION_STEP;
   configureReaderSliderScale(line, "70%", "200%");
-  ReaderSliderRowProps word;
-  word.label = tr(STR_WORD_SPACING);
-  word.value = wordSpacingValue(draft.wordSpacing);
-  word.sliderValue =
-      byteToPermille(WordSpacing::sliderValue(draft.wordSpacing), 0, CrossPointSettings::MAX_WORD_SPACING);
-  word.max = 1000;
-  word.sliderAction = ACTION_SLIDER + 3;
-  word.decrement = ACTION_STEP + 3;
-  word.increment = ACTION_STEP + 3;
-  configureReaderSliderScale(word, "-4", "4");
-  line.compact = word.compact = CROSSINK_APP_READER_SAMPLE_PREVIEW && samplePreviewBesideControls();
+  const bool compact = CROSSINK_APP_READER_SAMPLE_PREVIEW && samplePreviewBesideControls();
+  const bool touch = mappedInput.hasTouchHardware();
+  const bool wordFocused = !touch && buttonSliderState.focus == 1;
+  // Cppcheck 2.11 misses the read through the templated dual-row renderer below.
+  // cppcheck-suppress unreadVariable
+  ReaderSliderRowProps word{
+      .label = tr(STR_WORD_SPACING),
+      .value = wordSpacingValue(draft.wordSpacing),
+      .minimumLabel = "-4",
+      .maximumLabel = "4",
+      .sliderValue =
+          byteToPermille(WordSpacing::sliderValue(draft.wordSpacing), 0, CrossPointSettings::MAX_WORD_SPACING),
+      .max = 1000,
+      .sliderAction = ACTION_SLIDER + 3,
+      .decrement = ACTION_STEP + 3,
+      .increment = ACTION_STEP + 3,
+      .captionGap = COMPACT_SLIDER_CAPTION_GAP,
+      .compact = compact,
+      .focused = wordFocused,
+      .editing = wordFocused && buttonSliderState.editing,
+  };
+  line.compact = compact;
   line.captionGap = COMPACT_SLIDER_CAPTION_GAP;
-  word.captionGap = COMPACT_SLIDER_CAPTION_GAP;
-  line.focused = !mappedInput.hasTouchHardware() && buttonSliderState.focus == 0;
-  word.focused = !mappedInput.hasTouchHardware() && buttonSliderState.focus == 1;
+  line.focused = !touch && buttonSliderState.focus == 0;
   line.editing = line.focused && buttonSliderState.editing;
-  word.editing = word.focused && buttonSliderState.editing;
-  if (mappedInput.hasTouchHardware()) alignReaderSliderLabels(screen, line, word);
-  drawDualReaderSliderRows(screen, line, word, !mappedInput.hasTouchHardware());
+  if (touch) alignReaderSliderLabels(screen, line, word);
+  drawDualReaderSliderRows(screen, line, word, !touch);
 }
 
 void EpubReaderDrawerActivity::buildMarginsPane(UiApp::ScreenType& screen) {
@@ -1447,16 +1472,19 @@ void EpubReaderDrawerActivity::buildAutoPageTurnPane(UiApp::ScreenType& screen) 
   const bool buttonDevice = !mappedInput.hasTouchHardware();
   if (!buttonDevice) buildConfirmButton(screen);
   char value[16];
-  std::snprintf(value, sizeof(value), "%us", autoPageTurnIntervalSeconds);
+  if (autoPageTurnIntervalSeconds == 0)
+    std::snprintf(value, sizeof(value), "%s", tr(STR_OFF));
+  else
+    std::snprintf(value, sizeof(value), "%us", autoPageTurnIntervalSeconds);
   ReaderSliderRowProps slider;
   slider.value = value;
   slider.sliderValue =
-      byteToPermille(autoPageTurnIntervalSeconds, READER_AUTO_PAGE_TURN_MIN_SECONDS, READER_AUTO_PAGE_TURN_MAX_SECONDS);
+      byteToPermille(autoPageTurnInterval::slotFor(autoPageTurnIntervalSeconds), 0, autoPageTurnInterval::LAST_SLOT);
   slider.max = 1000;
   slider.sliderAction = ACTION_SLIDER;
   slider.decrement = ACTION_STEP;
   slider.increment = ACTION_STEP;
-  configureReaderSliderScale(slider, "5s", "120s");
+  configureReaderSliderScale(slider, tr(STR_OFF), "120s");
   const int16_t hintLineHeight =
       buttonDevice ? screen.target().lineHeight(ReaderSliderHints::style(screen.theme()).font) : 0;
   const int16_t hintsHeight =
@@ -1721,6 +1749,8 @@ void EpubReaderDrawerActivity::changeTab(const ReaderDrawerTab tab) {
 #if CROSSINK_SCALABLE_FONTS
   finishTtfRenderingEdit();
 #endif
+  // The Settings tab offers to promote only the book's saved overrides.
+  if (tab == ReaderDrawerTab::Settings) commitSettings();
   state.tab = tab;
   state.pane = ReaderDrawerPane::Root;
   percentKeypadActive = false;
@@ -1740,7 +1770,9 @@ void EpubReaderDrawerActivity::activateListIndex(const int index) {
       bookDictionaryPath = dictionaryPaths[static_cast<size_t>(index)];
       state.tab = ReaderDrawerTab::Settings;
       state.pane = ReaderDrawerPane::Root;
-      state.selectedIndex = 1;
+      const auto& settingsRows = rootRows[static_cast<size_t>(ReaderDrawerTab::Settings)];
+      state.selectedIndex = static_cast<int16_t>(std::distance(
+          settingsRows.begin(), std::find(settingsRows.begin(), settingsRows.end(), RowId::BookDictionary)));
       requestUpdate();
     }
     return;
@@ -1831,16 +1863,35 @@ void EpubReaderDrawerActivity::activateRow(const RowId row) {
     case RowId::DictionaryFontFamily:
     case RowId::DictionaryFontSize:
     case RowId::Orientation:
+    case RowId::AutoRotate:
+    case RowId::RotationDelay:
     case RowId::Alignment:
     case RowId::Images:
     case RowId::PublisherFonts:
     case RowId::RenderMode:
     case RowId::BookWordHoldAction:
+    case RowId::RefreshFrequency:
       showEnumOptions(row);
       return;
+    case RowId::DarkMode:
+    case RowId::SunlightFadingFix: {
+      {
+        std::optional<RenderLock> lock;
+        if (!RenderLock::heldByCurrentTask()) lock.emplace();
+        if (row == RowId::DarkMode) {
+          SETTINGS.screenInverted = !SETTINGS.screenInverted;
+        } else {
+          SETTINGS.fadingFix = !SETTINGS.fadingFix;
+        }
+        saveDeviceSettings();
+      }
+      requestUpdate();
+      return;
+    }
     case RowId::IndexingMethod:
       draft.indexingMethod = draft.indexingMethod == 0 ? 1 : 0;
       markSettingChanged(ReaderSettingsChangeMask::Relayout);
+      commitSettings();
       requestUpdate();
       return;
     case RowId::Spacing:
@@ -1903,6 +1954,9 @@ void EpubReaderDrawerActivity::activateRow(const RowId row) {
       return;
     case RowId::ResetBookReaderSettings:
       closeAndReturn(false, EpubReaderMenuAction::RESET_BOOK_READER_SETTINGS);
+      return;
+    case RowId::SetBookReaderSettingsAsDefault:
+      closeAndReturn(false, EpubReaderMenuAction::SET_BOOK_READER_SETTINGS_AS_DEFAULT, true);
       return;
     case RowId::TextAa:
     case RowId::TwoToneTextAa:
@@ -1971,6 +2025,12 @@ void EpubReaderDrawerActivity::activateRow(const RowId row) {
     case RowId::LookupHistory:
       action = EpubReaderMenuAction::LOOKUP_HISTORY;
       break;
+    case RowId::SearchBook:
+      action = EpubReaderMenuAction::SEARCH_BOOK;
+      break;
+    case RowId::ZoomImage:
+      action = EpubReaderMenuAction::ZOOM_IMAGE;
+      break;
     case RowId::SaveClipping:
       action = EpubReaderMenuAction::SAVE_CLIPPING;
       break;
@@ -1984,6 +2044,15 @@ void EpubReaderDrawerActivity::activateRow(const RowId row) {
       return;
   }
   closeAndReturn(false, action, !mappedInput.hasTouchHardware());
+}
+
+// Keeps a book's own reader overrides out of the global settings file.
+void EpubReaderDrawerActivity::saveDeviceSettings() {
+  if (saveGlobalSettingsCallback) {
+    saveGlobalSettingsCallback(saveGlobalSettingsContext);
+  } else if (!SETTINGS.saveToFile()) {
+    LOG_ERR("ERDM", "Failed to save device settings");
+  }
 }
 
 void EpubReaderDrawerActivity::toggleSetting(const RowId row) {
@@ -2082,6 +2151,20 @@ void EpubReaderDrawerActivity::showEnumOptions(const RowId row) {
              CrossPointSettings::INVERTED};
       currentRaw = draft.orientation;
       break;
+    case RowId::AutoRotate:
+      title = StrId::STR_AUTO_ROTATE;
+      labels = {tr(STR_OFF), tr(STR_AUTO_ROTATE_FLIP_ONLY), tr(STR_AUTO_ROTATE_SIDEWAYS), tr(STR_AUTO_ROTATE_ALL)};
+      raw = {CrossPointSettings::AUTO_ROTATE_OFF, CrossPointSettings::AUTO_ROTATE_FLIP_ONLY,
+             CrossPointSettings::AUTO_ROTATE_SIDEWAYS, CrossPointSettings::AUTO_ROTATE_ALL};
+      currentRaw = SETTINGS.autoRotate;
+      break;
+    case RowId::RotationDelay:
+      title = StrId::STR_ROTATION_DELAY;
+      labels = {tr(STR_ROTATION_DELAY_SHORT), tr(STR_SENSITIVITY_NORMAL), tr(STR_ROTATION_DELAY_LONG)};
+      raw = {CrossPointSettings::AUTO_ROTATE_DELAY_SHORT, CrossPointSettings::AUTO_ROTATE_DELAY_NORMAL,
+             CrossPointSettings::AUTO_ROTATE_DELAY_LONG};
+      currentRaw = SETTINGS.autoRotateDelay;
+      break;
     case RowId::Alignment:
       title = StrId::STR_PARA_ALIGNMENT;
       labels = {tr(STR_JUSTIFY), tr(STR_DIR_LEFT), tr(STR_CENTER), tr(STR_DIR_RIGHT), tr(STR_BOOK_S_STYLE)};
@@ -2116,6 +2199,17 @@ void EpubReaderDrawerActivity::showEnumOptions(const RowId row) {
                      [](const auto action) { return I18N.get(WORD_HOLD_LABELS[action]); });
       currentRaw = bookWordHoldAction;
       break;
+    case RowId::RefreshFrequency:
+      title = StrId::STR_REFRESH_FREQ;
+      labels = {tr(STR_PAGES_1), tr(STR_PAGES_5), tr(STR_PAGES_10), tr(STR_PAGES_15), tr(STR_PAGES_30)};
+      raw = {CrossPointSettings::REFRESH_1, CrossPointSettings::REFRESH_5, CrossPointSettings::REFRESH_10,
+             CrossPointSettings::REFRESH_15, CrossPointSettings::REFRESH_30};
+      if (CrossPointSettings::isRefreshNeverAvailable()) {
+        labels.emplace_back(tr(STR_NEVER));
+        raw.push_back(CrossPointSettings::REFRESH_NEVER);
+      }
+      currentRaw = SETTINGS.refreshFrequency;
+      break;
     case RowId::DictionaryFontFamily: {
       title = StrId::STR_FONT_FAMILY;
       labels.emplace_back(tr(STR_DICT_USE_GLOBAL));
@@ -2131,11 +2225,10 @@ void EpubReaderDrawerActivity::showEnumOptions(const RowId row) {
         raw.push_back(0);
       }
       if (hasDictionaryFontOverride && dictionaryFontFamilyName[0] != '\0') {
-        for (size_t i = 1; i < labels.size(); ++i) {
-          if (labels[i] == dictionaryFontFamilyName) {
-            currentRaw = raw[i];
-            break;
-          }
+        const auto match = std::find_if(labels.begin() + 1, labels.end(),
+                                        [this](const auto& label) { return label == dictionaryFontFamilyName; });
+        if (match != labels.end()) {
+          currentRaw = raw[static_cast<size_t>(std::distance(labels.begin(), match))];
         }
       }
       break;
@@ -2215,6 +2308,22 @@ void EpubReaderDrawerActivity::selectEnumOption(const int index) {
       draft.orientation = value;
       markSettingChanged(ReaderSettingsChangeMask::Orientation);
       break;
+    case RowId::AutoRotate:
+    case RowId::RotationDelay:
+    case RowId::RefreshFrequency: {
+      // Device-wide preferences, not per-book reader settings: save at once.
+      std::optional<RenderLock> lock;
+      if (!RenderLock::heldByCurrentTask()) lock.emplace();
+      if (enumOptionRow == RowId::AutoRotate) {
+        SETTINGS.autoRotate = value;
+      } else if (enumOptionRow == RowId::RotationDelay) {
+        SETTINGS.autoRotateDelay = value;
+      } else {
+        SETTINGS.refreshFrequency = value;
+      }
+      saveDeviceSettings();
+      break;
+    }
     case RowId::Alignment:
       draft.paragraphAlignment = value;
       markSettingChanged(ReaderSettingsChangeMask::Preview | ReaderSettingsChangeMask::Relayout);
@@ -2234,10 +2343,13 @@ void EpubReaderDrawerActivity::selectEnumOption(const int index) {
       draft.publisherFonts = value;
       markSettingChanged(ReaderSettingsChangeMask::Relayout);
       break;
-    case RowId::Images:
+    case RowId::Images: {
+      const auto previousRendering = draft.imageRendering;
       ImageDisplayMode::apply(value, draft.imageRendering, draft.imageGrayscale);
-      markSettingChanged(ReaderSettingsChangeMask::NonLayout);
+      markSettingChanged(draft.imageRendering == previousRendering ? ReaderSettingsChangeMask::NonLayout
+                                                                   : ReaderSettingsChangeMask::Relayout);
       break;
+    }
     case RowId::RenderMode:
       draft.epubRenderMode = value;
       markSettingChanged(ReaderSettingsChangeMask::Relayout);
@@ -2312,6 +2424,7 @@ void EpubReaderDrawerActivity::selectEnumOption(const int index) {
   state.pane = enumOptionReturnPane;
   state.paneTopIndex = 0;
   state.selectedIndex = 0;
+  if (state.tab == ReaderDrawerTab::Settings && state.pane == ReaderDrawerPane::Root) commitSettings();
   requestUpdate();
 }
 
@@ -2531,8 +2644,8 @@ void EpubReaderDrawerActivity::adjustActiveSlider(const int delta) {
         std::clamp<int>(draft.screenMarginVertical + delta, CrossPointSettings::MIN_SCREEN_MARGIN,
                         CrossPointSettings::MAX_SCREEN_MARGIN);
   } else if (state.pane == ReaderDrawerPane::AutoPageTurn) {
-    autoPageTurnIntervalSeconds = static_cast<uint16_t>(std::clamp<int>(
-        autoPageTurnIntervalSeconds + delta, READER_AUTO_PAGE_TURN_MIN_SECONDS, READER_AUTO_PAGE_TURN_MAX_SECONDS));
+    autoPageTurnIntervalSeconds =
+        autoPageTurnInterval::secondsFor(autoPageTurnInterval::slotFor(autoPageTurnIntervalSeconds) + delta);
   }
 }
 
@@ -2561,8 +2674,7 @@ void EpubReaderDrawerActivity::adjustButtonSlider(const int delta) {
     changed = value != target;
     target = value;
   } else if (state.pane == ReaderDrawerPane::AutoPageTurn) {
-    autoPageTurnIntervalSeconds = static_cast<uint16_t>(std::clamp<int>(
-        autoPageTurnIntervalSeconds + delta, READER_AUTO_PAGE_TURN_MIN_SECONDS, READER_AUTO_PAGE_TURN_MAX_SECONDS));
+    adjustActiveSlider(delta);
   }
   if (changed) markSettingChanged(ReaderSettingsChangeMask::Preview | ReaderSettingsChangeMask::Relayout);
 }
@@ -2769,7 +2881,7 @@ bool EpubReaderDrawerActivity::renderPreview(int& previewFontId,
       return false;
     LOG_ERR("ERDM", "Button preview exhausted EPUB layout reserve: free=%u maxAlloc=%u", heap.freeHeap,
             heap.maxAllocHeap);
-    restoreReaderDraftFont(draft, lastGoodPreviewSettings);
+    restoreUnpreviewedSdFamily(draft, lastGoodPreviewSettings);
     state.pendingFontIndex = -1;
     previewUnavailable = true;
     previewFontId = -1;
@@ -2815,7 +2927,7 @@ bool EpubReaderDrawerActivity::renderPreview(int& previewFontId,
                           previewFontId);  // Scan the page text before loading the selected font's glyphs.
     if (!prewarmScope->endScanAndPrewarm() && ownedPreviewModel) {
       LOG_ERR("ERDM", "Could not prewarm selected font for button preview");
-      restoreReaderDraftFont(draft, lastGoodPreviewSettings);
+      restoreUnpreviewedSdFamily(draft, lastGoodPreviewSettings);
       state.pendingFontIndex = -1;
       previewUnavailable = true;
       previewFontId = -1;
@@ -2826,7 +2938,7 @@ bool EpubReaderDrawerActivity::renderPreview(int& previewFontId,
   }
   renderPreviewContents(previewSettings, previewFontId);
   if (releasePreviewIfBelowReserve()) return false;
-  lastGoodPreviewSettings = draft;
+  lastGoodPreviewSettings = previewSettings;
   previewUnavailable = false;
   return true;
 }
@@ -2846,6 +2958,7 @@ void EpubReaderDrawerActivity::renderPreviewWithAntiAliasing(const int previewFo
 }
 
 void EpubReaderDrawerActivity::loop() {
+  if (finishForReaderDetourHold()) return;  // Back held: straight back to the reading page
 #if CROSSINK_SCALABLE_FONTS
   if (ttfResetPopup.handleInput(mappedInput, [this] { requestUpdate(); })) {
     if (!ttfResetPopup.isActive()) {
@@ -2871,9 +2984,8 @@ void EpubReaderDrawerActivity::loop() {
     scrollBy(swipe == MappedInputManager::SwipeDir::Up ? visibleRows : -visibleRows);
     return;
   }
-  fui::InputSnapshot snap{};
   if (uiReady) {
-    snap = touchSnapshotFrom(mappedInput);
+    auto snap = touchSnapshotFrom(mappedInput);
     // List rows (and the Percent/StablePage keypad, which is buttons only, not a
     // slider) activate on release. Do not route their touch-down edge, otherwise a
     // swipe briefly paints the row where the finger landed as pressed even though it
@@ -3013,8 +3125,12 @@ void EpubReaderDrawerActivity::loop() {
       });
       if (mappedInput.wasReleased(button)) requestUpdate();
     };
-    handleDirection(MappedInputManager::Button::Left, ReaderButtonSliderInput::Previous, -1);
-    handleDirection(MappedInputManager::Button::Right, ReaderButtonSliderInput::Next, 1);
+    const bool characterSpacing = state.pane == ReaderDrawerPane::CharacterSpacing && buttonSliderState.editing;
+    const auto decrease = characterSpacing ? mappedInput.frontSliderDecreaseButton() : MappedInputManager::Button::Left;
+    const auto increase =
+        characterSpacing ? mappedInput.frontSliderIncreaseButton() : MappedInputManager::Button::Right;
+    handleDirection(decrease, ReaderButtonSliderInput::Previous, -1);
+    handleDirection(increase, ReaderButtonSliderInput::Next, 1);
     // Outside edit mode the side keys select a row; while editing they adjust its value.
     const auto previous =
         buttonSliderState.editing ? mappedInput.sliderDecreaseButton() : MappedInputManager::Button::Up;
@@ -3142,14 +3258,24 @@ void EpubReaderDrawerActivity::render(RenderLock&&) {
       previousLabel = tr(STR_DIR_LEFT);
       nextLabel = tr(STR_DIR_RIGHT);
     } else if (fineAdjustment) {
-      previousLabel = "-1";
-      nextLabel = "+1";
+      const bool increaseOnLeft = state.pane == ReaderDrawerPane::CharacterSpacing &&
+                                  mappedInput.frontSliderIncreaseButton() == MappedInputManager::Button::Left;
+      previousLabel = increaseOnLeft ? "+1" : "-1";
+      nextLabel = increaseOnLeft ? "-1" : "+1";
     }
     const auto labels =
         mappedInput.mapLabels(mappedInput.withBackArrow(tr(STR_BACK)), confirmLabel, previousLabel, nextLabel);
     GUI.drawButtonHints(renderer, labels.btn1, labels.btn2, labels.btn3, labels.btn4, true);
   }
-  renderer.displayBuffer(HalDisplay::FAST_REFRESH);
+  {
+#if FREEINK_DEVICE_X4PRO
+    // Keep the visible book in reader mode even after a child screen restores
+    // the backdrop. Restore UI mode before any preview passes.
+    const bool overlay = !buttonDevice && drawerEdge > 0;
+    const ReaderUtils::ReaderRefreshScope refresh(renderer, GfxRenderer::RefreshContent::Text, overlay);
+#endif
+    renderer.displayBuffer(HalDisplay::FAST_REFRESH);
+  }
   // Button menus repaint the sample on every navigation step. A grayscale pass
   // here would add a second panel refresh and flash the preview each time.
   if (!CROSSINK_APP_READER_SAMPLE_PREVIEW &&
@@ -3218,12 +3344,22 @@ const char* EpubReaderDrawerActivity::rowLabel(const RowId row) const {
       return tr(STR_TEXT_AA);
     case RowId::Focus:
       return tr(STR_FOCUS_READING);
+    case RowId::DarkMode:
+      return tr(STR_READER_DARK_MODE);
+    case RowId::RefreshFrequency:
+      return tr(STR_REFRESH_FREQ);
+    case RowId::SunlightFadingFix:
+      return tr(STR_SUNLIGHT_FADING_FIX);
     case RowId::GuideDots:
       return tr(STR_GUIDE_READING);
     case RowId::Margins:
       return tr(STR_SCREEN_MARGIN);
     case RowId::Orientation:
       return tr(STR_ORIENTATION);
+    case RowId::AutoRotate:
+      return tr(STR_AUTO_ROTATE);
+    case RowId::RotationDelay:
+      return tr(STR_ROTATION_DELAY);
     case RowId::Alignment:
       return tr(STR_PARA_ALIGNMENT);
     case RowId::Hyphenation:
@@ -3260,6 +3396,10 @@ const char* EpubReaderDrawerActivity::rowLabel(const RowId row) const {
       return tr(STR_LOOKUP);
     case RowId::LookupHistory:
       return tr(STR_LOOKUP_HISTORY);
+    case RowId::SearchBook:
+      return tr(STR_SEARCH_BOOK);
+    case RowId::ZoomImage:
+      return tr(STR_ZOOM_IMAGE);
     case RowId::SaveClipping:
       return tr(STR_SAVE_CLIPPING);
     case RowId::ViewClippings:
@@ -3286,6 +3426,8 @@ const char* EpubReaderDrawerActivity::rowLabel(const RowId row) const {
       return tr(STR_RESET_READING_PACE);
     case RowId::ResetBookReaderSettings:
       return tr(STR_RESET_BOOK_READER_SETTINGS);
+    case RowId::SetBookReaderSettingsAsDefault:
+      return tr(STR_SET_BOOK_READER_SETTINGS_AS_DEFAULT);
     case RowId::DeleteCache:
       return tr(STR_DELETE_CACHE);
     case RowId::DeleteStats:
@@ -3402,6 +3544,18 @@ const char* EpubReaderDrawerActivity::rowValue(const RowId row, char* buffer, co
     case RowId::Orientation: {
       return I18N.get(readerOrientationLabel(draft.orientation));
     }
+    case RowId::AutoRotate: {
+      // Indexed by the stored value (see CrossPointSettings::AUTO_ROTATE).
+      static constexpr std::array<StrId, 4> labels = {StrId::STR_OFF, StrId::STR_AUTO_ROTATE_FLIP_ONLY,
+                                                      StrId::STR_AUTO_ROTATE_ALL, StrId::STR_AUTO_ROTATE_SIDEWAYS};
+      return I18N.get(labels[std::min<size_t>(SETTINGS.autoRotate, labels.size() - 1)]);
+    }
+    case RowId::RotationDelay: {
+      if (SETTINGS.autoRotate == CrossPointSettings::AUTO_ROTATE_OFF) return tr(STR_DISABLED);
+      static constexpr std::array<StrId, 3> labels = {StrId::STR_ROTATION_DELAY_SHORT, StrId::STR_SENSITIVITY_NORMAL,
+                                                      StrId::STR_ROTATION_DELAY_LONG};
+      return I18N.get(labels[std::min<size_t>(SETTINGS.autoRotateDelay, labels.size() - 1)]);
+    }
     case RowId::Alignment: {
       static const std::array<StrId, 5> labels = {StrId::STR_JUSTIFY, StrId::STR_DIR_LEFT, StrId::STR_CENTER,
                                                   StrId::STR_DIR_RIGHT, StrId::STR_BOOK_S_STYLE};
@@ -3429,8 +3583,14 @@ const char* EpubReaderDrawerActivity::rowValue(const RowId row, char* buffer, co
       return I18N.get(WORD_HOLD_LABELS[bookWordHoldAction]);
     case RowId::BookDictionary:
       if (bookDictionaryPath.empty()) return tr(STR_DICT_USE_GLOBAL);
-      for (size_t i = 1; i < dictionaryPaths.size(); ++i) {
-        if (dictionaryPaths[i] == bookDictionaryPath) return dictionaryLabels[i].c_str();
+      {
+        const auto firstDictionary = dictionaryPaths.begin() + (dictionaryPaths.empty() ? 0 : 1);
+        const auto match = std::find_if(firstDictionary, dictionaryPaths.end(),
+                                        [this](const auto& path) { return path == bookDictionaryPath; });
+        if (match != dictionaryPaths.end()) {
+          const auto index = static_cast<size_t>(std::distance(dictionaryPaths.begin(), match));
+          return dictionaryLabels[index].c_str();
+        }
       }
       return tr(STR_UNAVAILABLE);
     case RowId::DictionaryFontFamily:
@@ -3439,7 +3599,14 @@ const char* EpubReaderDrawerActivity::rowValue(const RowId row, char* buffer, co
       if (!hasDictionaryFontOverride || dictionaryFontPointSize == 0) return tr(STR_DICT_USE_GLOBAL);
       std::snprintf(buffer, bufferSize, "%upt", dictionaryFontPointSize);
       return buffer;
+    case RowId::RefreshFrequency: {
+      static constexpr std::array<StrId, CrossPointSettings::REFRESH_FREQUENCY_COUNT> labels = {
+          StrId::STR_PAGES_1,  StrId::STR_PAGES_5,  StrId::STR_PAGES_10,
+          StrId::STR_PAGES_15, StrId::STR_PAGES_30, StrId::STR_NEVER};
+      return I18N.get(labels[std::min<size_t>(SETTINGS.refreshFrequency, labels.size() - 1)]);
+    }
     case RowId::AutoPageTurn:
+      if (!automaticPageTurnActive) return tr(STR_OFF);
       std::snprintf(buffer, bufferSize, "%us", autoPageTurnIntervalSeconds);
       return buffer;
     default:
@@ -3450,6 +3617,8 @@ const char* EpubReaderDrawerActivity::rowValue(const RowId row, char* buffer, co
 bool EpubReaderDrawerActivity::rowIsToggle(const RowId row) const {
   switch (row) {
     case RowId::TrackBookStats:
+    case RowId::DarkMode:
+    case RowId::SunlightFadingFix:
     case RowId::TextAa:
     case RowId::TwoToneTextAa:
     case RowId::Focus:
@@ -3478,9 +3647,12 @@ bool EpubReaderDrawerActivity::rowShowsNavigationCaret(const RowId row) const {
     case RowId::Screenshot:
     case RowId::DisplayQr:
     case RowId::Lookup:
+    case RowId::SearchBook:
+    case RowId::ZoomImage:
     case RowId::SaveClipping:
     case RowId::ResetReadingPace:
     case RowId::ResetBookReaderSettings:
+    case RowId::SetBookReaderSettingsAsDefault:
     case RowId::DeleteBookmarks:
     case RowId::DeleteCache:
     case RowId::DeleteStats:
@@ -3497,6 +3669,10 @@ bool EpubReaderDrawerActivity::rowToggleValue(const RowId row) const {
   switch (row) {
     case RowId::TrackBookStats:
       return bookStatsEnabled;
+    case RowId::DarkMode:
+      return SETTINGS.screenInverted;
+    case RowId::SunlightFadingFix:
+      return SETTINGS.fadingFix;
     case RowId::TwoToneTextAa:
       return draft.twoToneTextAA;
     case RowId::TextAa:

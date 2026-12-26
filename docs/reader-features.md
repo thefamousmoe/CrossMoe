@@ -132,6 +132,13 @@ reader and menus. Turn it on from **Settings > Display > Dark Mode**.
 You can also give **Dark Mode** to a button or gesture shortcut, to switch it
 without opening Settings. See [Controls](./controls.md).
 
+Turn on **Dark Mode Schedule** under **Settings > Display** to switch at
+specific times. It uses the reader's clock and UTC offset, including for
+schedules that run past midnight. Set different on and off times. A manual
+change lasts until the next scheduled time. The schedule doesn't wake the
+reader; changes that happen during sleep apply when you wake it. If the clock
+was lost after power-off, sync it again before using the schedule. On BOOX Picco, the slide switch takes priority when it controls Dark Mode.
+
 ## Line, Word, And Character Spacing
 
 Three sliders change how tight or airy the text feels, without changing the font
@@ -210,12 +217,106 @@ Gray usually looks better for photos. These options are separate from
 **Text Anti-Aliasing**, which only smooths text. Existing global and per-book
 image preferences are preserved.
 
+### Zoom Image
+
+**Zoom Image** opens the largest picture on the current page at 2x zoom, so
+maps and diagrams can be read in detail. Open it from the Reader Menu's **More**
+tab, add it to **Quick Actions**, or assign it to a button press under
+**Settings > Controls** (power, side buttons, front long-press or long-press
+Back/Menu).
+
+In the viewer:
+
+- It opens at **2x**. **Confirm** zooms in to 3x, then 4x.
+- **Back** zooms out one level at a time. From 2x it returns to the book.
+- **Left/Right** and **Up/Down** move around the zoomed picture. If the picture
+  only extends in one direction, every direction button moves along it.
+- Each press moves a third of the screen at 2x, less at 3x, and about a fifth
+  at 4x, so the closer you zoom, the finer you can line up the view.
+
+While zoomed in, button hints show what each button does: **Out**, **In**
+(hidden at 4x), **Left** and **Right** on the front buttons, and **Up** and
+**Down** next to the side buttons, following the way the reader is held. When
+the picture only scrolls one way, the labels change to match (for example
+**Up**/**Down** on the front buttons).
+
+The first time you open each zoom level, the viewer shows **Loading** while it
+decodes the whole picture in shades of gray and saves a copy to the book's
+cache folder on the SD card. Moving around that level then reads straight from
+the copy, so pans are quick and look as sharp as the page. Every new view
+starts with a clean screen refresh so the previous view does not show through.
+The copies are kept, so opening the same picture again (a map you keep
+checking, say) skips **Loading**. They are removed with the rest of the book's
+cache: when the book is deleted, or with Delete Book Cache or Clear Reading
+Cache. If a level's copy can't be written, the viewer stays on the previous
+level.
+
+JPEG and PNG pictures can be zoomed; other formats are shown fitted to the
+screen.
+
+## Search Book
+
+**Search Book** finds every place a name or phrase appears in the book, much
+like looking up a character in an X-Ray panel. Open it from the Reader Menu's
+**More** tab, add it to **Quick Actions**, or assign it to a button press under
+**Settings > Controls**.
+
+1. Trigger **Search Book**. The word picker opens on the current page.
+2. Move to a word and press **Confirm**, or hold **Confirm** to select a
+   phrase across several words, then press **Confirm** again.
+3. A progress bar fills while every chapter is searched. Hold **Back** to stop.
+4. The results list shows each match with a few words before and after it
+   (over two lines when needed, so the word always shows), its chapter, and
+   its position in the book. Choose one to jump there.
+5. On that page the match is boxed (only that one, even if the words appear
+   more than once on the page). Which match this is (for example **4/17**)
+   shows after the **Next** button. In portrait the buttons cover the bottom
+   status bar, so it moves to the top of the page. Only the lines that fit
+   between it and the buttons are shown (always including the match); the
+   rest come back when the search ends; in landscape the buttons sit at the side and the status bars
+   stay where they are. Upside down, the top status bar is left out because
+   the buttons are there. **Left** and **Right** (**Prev** and **Next**) jump
+   to the previous and next match anywhere in the book.
+6. **Back** returns to the results list to pick another passage. **Back**
+   again on the list leaves the search and returns to the page you started
+   from.
+7. **Confirm** (**Stay**) leaves the search and keeps reading from the page
+   you are on, with the normal status bar back.
+
+Matching ignores letter case and only matches whole words, so searching
+"Vin" finds "Vin" and "Vin's" but not "Vindication". The first 200 matches are
+listed. Searching a long book can take several seconds, longer for
+library-protected books because each chapter is unlocked as it is searched.
+
 ## Select Chapter
 
 To jump to a chapter, open the Reader Menu's **More** tab and select **Select
 Chapter**. It works in EPUB and XTC books that have a chapter list. You can also
 give **Select Chapter** to a button, a Quick Actions slot, or a touch gesture to
 open the list directly. See [Controls](./controls.md).
+
+## Back After A Jump
+
+In EPUB books, after jumping somewhere with **Select Chapter**, a bookmark, or
+**Go to %**, press **Back** on the page you landed on to return to the page you
+jumped from, for example after checking a map or a list of characters, instead
+of leaving the book. Turn the page forward or back instead and the reader takes
+it that you are reading on from there: Back works as usual again. Jumping again from the page you landed on still
+returns to where you first started.
+
+### Hold Back to get back to your page
+
+On any detour from an EPUB, **hold Back** for about a second to go straight
+back to the page you were reading:
+
+- the bookmark list, Select Chapter, Go to %, or the reader menu;
+- the Search Book results list, or a search match: you return to the page where
+  you started the search, skipping the results list;
+- a page a jump landed on, or Zoom Image on a map you jumped to, so there is no
+  need to press Back several times.
+
+While simply reading, holding Back still does what it is set to do under
+**Settings > Controls** (Go Home by default).
 
 ## Guide Dots
 
@@ -246,7 +347,8 @@ hands-free reading.
 
 You can pick any interval from 5 to 120 seconds, and the reader can remember a
 different interval for each book. Open the Reader Menu's **More** tab and select
-**Auto Page Turn** to set it up.
+**Auto Page Turn** to set it up. It starts **OFF**. Select **OFF** to stop
+automatic page turns without losing your last interval.
 
 ## Time Left
 
@@ -272,6 +374,9 @@ You can:
 - Open a bookmark list
 - Jump back to saved locations
 - Delete individual bookmarks
+
+To open the bookmark list in one press, add **View Bookmarks** to Quick Actions
+or set it on a button in **Settings > Controls**.
 
 ## Clippings And Highlights
 
@@ -385,6 +490,65 @@ Two optional settings in **Settings > System > Files & Cache** tidy up after
 finished books: **Move Finished Books to Read Folder** moves them to `/Read/` on
 the SD card, and **Clear Finished Books from History** removes a book from your
 recent books once you reach its end.
+
+## Auto-Rotate
+
+On readers with a motion sensor (such as the Xteink X3), EPUB and TXT books can
+follow the way you hold the device. Turn it on in **Settings > Reader > Page
+Layout > Auto-Rotate**, or from the Reader Menu's **Layout** tab while reading:
+
+- **Off**: the page only rotates when you choose an orientation.
+- **Flip**: turning the device upside down flips the page, for example when you
+  switch hands.
+- **Sideways**: turning it sideways switches between portrait and landscape,
+  either way round, but portrait is never shown upside down. Landscape needs
+  the chapter to be laid out again, so expect a few seconds of **Loading** the
+  first time.
+- **Flip + Sideways**: both, including upside-down portrait.
+
+**Rotation Delay** sets how long the device must rest in its new position
+before the page turns: Short (0.25 s for both), Normal (1 s flip, 2 s sideways)
+or Long (1.6 s / 3 s). It shows as Disabled while Auto-Rotate is off.
+
+When it turns the page, a **Rotating** notice shows until the page is drawn
+again in the new direction.
+
+To switch it on and off quickly, add **Auto-Rotate** to Quick Actions or set it
+as a button shortcut (power button, side buttons, long-press Confirm or Back) in
+**Settings > Controls**. Each press turns Auto-Rotate off, or back on in the mode
+it was in before (Flip + Sideways the first time), and shows **Auto-Rotate: ON**
+or **Auto-Rotate: OFF**.
+
+However Auto-Rotate is turned back on (shortcut, Reader Settings, or Settings),
+and after Quick Lock is unlocked, it works like opening a book: once you hold
+the reader still, it turns the page to match how you are holding it, even if
+the reader was turned while it was off.
+
+How it behaves:
+
+- It starts working on its own when you open a book or wake the reader. Each
+  time you press a button while reading, it notes which way up the reader is
+  held for the page on screen and saves that to the SD card. When a book opens,
+  it checks how you are holding the reader and turns the page to match, so a
+  book closed in landscape opens in portrait if that is how you pick it up.
+  Until it has learned this (the first button press after turning Auto-Rotate
+  on), it takes the way you first hold the reader still as upright.
+- If it turns the page on opening and you change the orientation back by hand
+  within 20 seconds, it forgets what it learned and learns again from your next
+  button press. Button presses after choosing an orientation by hand (for
+  example while reading lying on your side) do not teach it.
+- It ignores the device while it lies flat (on a table, or face-up in bed) and
+  while it is moving.
+- Choosing an orientation by hand pauses auto-rotate until you have held the
+  reader still for 3 seconds or press a button, so it does not undo your
+  choice.
+- If a sideways turn ever comes out upside down, use **Rotate Page 180°**
+  within 20 seconds. The reader remembers the correction for future turns.
+- Turn on **Orientation Aware** for the front and side buttons in Controls so
+  the page-turn buttons follow the rotated page.
+
+The motion sensor stays on while a book is open with Auto-Rotate enabled, which
+uses slightly more battery.
 
 ## Reader Controls And Shortcuts
 

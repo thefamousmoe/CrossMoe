@@ -18,12 +18,14 @@
 #include "GlobalActions.h"
 #include "MappedInputManager.h"
 #include "QuickActions.h"
+#include "ReaderAutoRotate.h"
 #include "ReaderRefreshScope.h"
 #include "ReaderRuling.h"
 #include "ReaderUtils.h"
 #include "RecentBooksStore.h"
 #include "SdCardFontSystem.h"
 #include "activities/boot_sleep/SleepCoverAssets.h"
+#include "activities/home/BookActions.h"
 #include "components/UITheme.h"
 #include "fontIds.h"
 
@@ -141,6 +143,7 @@ size_t TxtReaderActivity::parseAndWrapLines(const uint8_t* buffer, size_t chunkS
 
 void TxtReaderActivity::onEnter() {
   Activity::onEnter();
+  ReaderAutoRotate::onReaderEnter();
   ReaderUtils::applyOrientation(renderer, SETTINGS.orientation);
   showOpeningFeedback();
 
@@ -246,6 +249,13 @@ void TxtReaderActivity::loop() {
     return;
   }
 
+  if (SETTINGS.longPressMenuAction == CrossPointSettings::LONG_MENU_TOGGLE_AUTO_ROTATE &&
+      mappedInput.isPressed(MappedInputManager::Button::Confirm) && mappedInput.getHeldTime() >= LONG_PRESS_MENU_MS) {
+    longPressMenuHandled = true;
+    toggleAutoRotate();
+    return;
+  }
+
   if (SETTINGS.longPressMenuAction == CrossPointSettings::LONG_MENU_CHANGE_FONT &&
       mappedInput.isPressed(MappedInputManager::Button::Confirm) && mappedInput.getHeldTime() >= LONG_PRESS_MENU_MS) {
     longPressMenuHandled = true;
@@ -330,6 +340,18 @@ void TxtReaderActivity::loop() {
     return;
   }
 
+  if (const int autoOrientation = ReaderAutoRotate::poll(SETTINGS.orientation); autoOrientation >= 0) {
+    {
+      // Show the notice in the new orientation; applyReaderOrientation() sets it
+      // again and the page render that follows replaces the notice.
+      RenderLock lock(*this);
+      ReaderUtils::applyOrientation(renderer, static_cast<uint8_t>(autoOrientation));
+      drawToast(renderer, tr(STR_ROTATING));
+    }
+    applyReaderOrientation(static_cast<uint8_t>(autoOrientation));
+    return;
+  }
+
   auto [prevTriggered, nextTriggered, fromSideBtn, fromTilt] = ReaderUtils::detectPageTurn(mappedInput);
   prevTriggered = prevTriggered || touch.prev;
   nextTriggered = nextTriggered || touch.next;
@@ -400,13 +422,14 @@ bool TxtReaderActivity::handlePinchFontResize() {
   int y1 = 0;
   int x2 = 0;
   int y2 = 0;
-  if (!mappedInput.getTwoFingerTouch(x1, y1, x2, y2)) {
-    resetPinchFontGesture();
-    return false;
+  MappedInputManager::TwoFingerTouchStatus status;
+  if (mappedInput.getTwoFingerTouch(x1, y1, x2, y2, &status)) {
+    pinchFontGesture.update(x1, y1, x2, y2, status.firstId, status.secondId);
+    return true;
   }
 
-  const auto action = pinchFontGesture.update(x1, y1, x2, y2);
-  if (action == ReaderPinchGesture::Action::None) return true;
+  const auto action = pinchFontGesture.endPair(status.reportedCount);
+  if (action == ReaderPinchGesture::Action::None) return status.reportedCount >= 2;
 
   mappedInput.suppressCurrentTouchContact();
   changeReaderFontSize(action == ReaderPinchGesture::Action::Increase, FontSizeStepMode::Clamp);
@@ -479,6 +502,7 @@ bool TxtReaderActivity::consumeLongPowerButtonHold() {
 bool TxtReaderActivity::supportsQuickAction(const CrossPointSettings::SHORT_PWRBTN action) {
   switch (action) {
     case CrossPointSettings::SHORT_PWRBTN::ROTATE_FLIP:
+    case CrossPointSettings::SHORT_PWRBTN::TOGGLE_AUTO_ROTATE:
     case CrossPointSettings::SHORT_PWRBTN::PREVIOUS_PAGE:
     case CrossPointSettings::SHORT_PWRBTN::SLEEP:
     case CrossPointSettings::SHORT_PWRBTN::FORCE_REFRESH:
@@ -505,6 +529,9 @@ bool TxtReaderActivity::executeReaderShortcutAction(const CrossPointSettings::SH
   switch (action) {
     case CrossPointSettings::SHORT_PWRBTN::ROTATE_FLIP:
       return applyReaderOrientation(ReaderUtils::flippedOrientation(SETTINGS.orientation));
+    case CrossPointSettings::SHORT_PWRBTN::TOGGLE_AUTO_ROTATE:
+      toggleAutoRotate();
+      return true;
     case CrossPointSettings::SHORT_PWRBTN::PREVIOUS_PAGE:
       requestPageTurn(true, false);
       return true;
@@ -576,7 +603,19 @@ void TxtReaderActivity::toggleHomeButtonInReader() {
   }
   mappedInput.clearDeferredHomeGesture();
   drawToast(renderer, SETTINGS.homeButtonInReaderEnabled ? tr(STR_HOME_BUTTON_ENABLED) : tr(STR_HOME_BUTTON_DISABLED));
-  delay(1000);
+  delay(BookActions::CONFIRM_TOAST_MS);
+  requestUpdate();
+}
+
+void TxtReaderActivity::toggleAutoRotate() {
+  if (!halTiltSensor.isAvailable()) return;
+  const bool enabled = ReaderAutoRotate::toggleSetting();
+  if (!SETTINGS.saveToFile()) {
+    LOG_ERR("TXT", "Failed to save auto-rotate setting");
+  }
+  LOG_INF("ROT", "Auto-rotate %s by shortcut (mode %u)", enabled ? "on" : "off", SETTINGS.autoRotate);
+  drawToast(renderer, enabled ? tr(STR_AUTO_ROTATE_TOGGLE_ON) : tr(STR_AUTO_ROTATE_TOGGLE_OFF));
+  delay(BookActions::CONFIRM_TOAST_MS);
   requestUpdate();
 }
 
@@ -585,6 +624,9 @@ bool TxtReaderActivity::executeLongPressBackAction() {
   switch (static_cast<CrossPointSettings::LONG_PRESS_MENU_ACTION>(SETTINGS.longPressBackAction)) {
     case CrossPointSettings::LONG_PRESS_MENU_ACTION::LONG_MENU_ROTATE_FLIP:
       return applyReaderOrientation(ReaderUtils::flippedOrientation(SETTINGS.orientation));
+    case CrossPointSettings::LONG_PRESS_MENU_ACTION::LONG_MENU_TOGGLE_AUTO_ROTATE:
+      toggleAutoRotate();
+      return true;
     case CrossPointSettings::LONG_PRESS_MENU_ACTION::LONG_MENU_SLEEP:
       enterDeepSleep();
       return true;

@@ -130,6 +130,14 @@ class CrossPointWebServer {
 
   // Font management handlers
   void handleFontsPage() const;
+  void handleBookmarksPage() const;
+  void handleBookmarkBooks() const;
+  void handleBookmarkList() const;
+  void handleBookmarkRename();
+  void handleBookmarkMove();
+  void handleBookmarkDelete();
+  void handleBookmarkSortSet();
+  void handleBookmarkEntry() const;
   void handleFontList() const;
   void handleFontUpload();
   void handleFontUploadData();
@@ -211,6 +219,7 @@ class CrossPointWebServer {
   uint32_t nextPluginJobId = 1;
   uint32_t nextPluginJobClaim = 1;
   PluginJob* allocPluginJob();
+  void handlePluginsPage() const;       // GET /plugins -> management page
   void handlePluginRunnerPage() const;  // GET /plugins-run -> headless executor page
   void handlePluginJobSubmit();         // POST /api/plugin-jobs          -> {id}
   void handlePluginJobClaim();          // GET  /api/plugin-jobs/claim    -> next pending job for a plugin

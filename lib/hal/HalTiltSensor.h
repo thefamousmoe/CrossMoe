@@ -4,6 +4,8 @@
 #include <Imu.h>
 #include <TiltSensitivity.h>
 
+#include "AutoRotateDetector.h"
+
 // TODO: Move enums into new header and share with CrossPointSettings.h
 namespace CrossPointOrientation {
 enum Value : uint8_t { PORTRAIT = 0, LANDSCAPE_CW = 1, INVERTED = 2, LANDSCAPE_CCW = 3 };
@@ -52,7 +54,16 @@ class HalTiltSensor {
 
   mutable unsigned long _lastPollMs = 0;
 
-  bool readGyro(float& gx, float& gy, float& gz) const;
+  // Auto-rotate (see setAutoRotate()). Off unless a reader enables it.
+  AutoRotateDetector _autoRotate;
+  uint8_t _autoRotateMode = 0;  // 0 off, 1 flips only, 2+ flips and sideways turns
+  unsigned long _flipHoldMs = 1000;
+  unsigned long _sidewaysHoldMs = 2000;
+  uint8_t _pendingQuarterTurns = 0;                    // consumed by takeAutoRotateTurns()
+  uint8_t _readingZone = AutoRotateDetector::NO_ZONE;  // consumed by takeReadingPosition()
+
+  void updateTiltGesture(const Imu::Sample& sample, uint8_t direction, uint8_t orientation, uint8_t sensitivity,
+                         unsigned long now);
 
  public:
   // Call after BoardConfig has selected the active device.
@@ -67,9 +78,59 @@ class HalTiltSensor {
   // True if an IMU is present on this device
   bool isAvailable() const { return _available; }
 
-  // Poll the accelerometer and update tilt gesture state.
+  // Poll the sensor and update tilt gesture and auto-rotate state. The sensor
+  // runs only inside a reader, and only while tilt or auto-rotate is enabled.
   void update(const uint8_t enabled, const uint8_t direction, const uint8_t orientation, const bool inReader,
               const uint8_t sensitivity = TiltSensitivity::NORMAL);
+
+  // Auto-rotate configuration, applied on the next update(). mode: 0 off,
+  // 1 flips only, 2 or more also sideways turns (the reader decides which
+  // orientations to show). Hold times are how
+  // long the device must rest in the new position before it counts.
+  void setAutoRotate(uint8_t mode, unsigned long flipHoldMs, unsigned long sidewaysHoldMs);
+
+  // Quarter turns (1-3) the device was turned since the anchored position, in
+  // the sensor's frame, or 0. Consumed on read.
+  uint8_t takeAutoRotateTurns();
+
+  // Pairs the current resting position with the page now on screen. Call on a
+  // button page turn: the reader is evidently holding the page upright. Also
+  // records that position for takeReadingPosition(), unless the device is
+  // part-way through a turn away from its anchor.
+  void anchorAutoRotate() {
+    const uint8_t zone = _autoRotate.currentZone();
+    if (zone != AutoRotateDetector::NO_ZONE && (!_autoRotate.hasAnchor() || zone == _autoRotate.anchorZone())) {
+      _readingZone = zone;
+    }
+    _autoRotate.anchorToCurrentPosition();
+  }
+
+  // Resting position (0-3) the device was in at the last button press while
+  // reading, or NO_ZONE. Consumed on read.
+  uint8_t takeReadingPosition() {
+    const uint8_t zone = _readingZone;
+    _readingZone = AutoRotateDetector::NO_ZONE;
+    return zone;
+  }
+
+  // Resting position (0-3) currently paired with the page on screen, or
+  // NO_ZONE until one is adopted after a reset.
+  uint8_t autoRotateAnchorPosition() const { return _autoRotate.anchorZone(); }
+
+  // Forgets the anchored position. The position then held still for
+  // autoAnchorMs becomes the new anchor by itself; a button page turn anchors
+  // sooner. Defaults suit a book just opened or the sensor waking.
+  void resetAutoRotate(const unsigned long autoAnchorMs = AUTO_ANCHOR_MS) {
+    _autoRotate.reset(autoAnchorMs);
+    _pendingQuarterTurns = 0;
+    _readingZone = AutoRotateDetector::NO_ZONE;
+  }
+
+  // Hold-still time before a reset auto-rotate adopts the current position.
+  static constexpr unsigned long AUTO_ANCHOR_MS = 600;
+  // Longer after a by-hand orientation change, so the device can be turned to
+  // match the new page before its position is taken as upright.
+  static constexpr unsigned long AUTO_ANCHOR_AFTER_MANUAL_MS = 3000;
 
   // Returns true once per tilt-forward gesture (next page direction).
   // Consumed on read — subsequent calls return false until next gesture.

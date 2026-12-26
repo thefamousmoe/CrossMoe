@@ -6,6 +6,8 @@ namespace AppVersion {
 const char* version();
 const char* versionLabel();
 const char* userAgent();
+// Counts test builds of one version; empty if the build has none.
+const char* buildNumber();
 const char* gitSha();
 const char* supportVersion();
 const char* sdkSha();

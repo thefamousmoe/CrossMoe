@@ -1,14 +1,15 @@
 """
 PlatformIO pre-build script: inject git info into version defines.
 
-  default:       1.1.0-dev+<branch>  (local development builds)
+  default:       1.1.0               (configured version for local X3/X4 builds)
   production:    1.1.0               (when $CROSSINK_RELEASE_VERSION is set)
   RC:            1.1.0-<hash>-RC      (when $CROSSINK_RC_HASH is set)
   test & debug:          1.2.6-<branch>+<5-char-hash>
   gh_release_rc: 1.1.0-<hash>-RC       (hash from $CROSSINK_RC_HASH in CI,
                                         or from git locally)
 
-Simulator environments set CROSSINK_VERSION directly in platformio.ini.
+The base version comes from version.ini, which PlatformIO does not read, so a
+version bump recompiles only BuildInfo.cpp.
 """
 
 import configparser
@@ -105,7 +106,8 @@ def _read_ini(project_dir):
     local_ini_path = os.path.join(project_dir, 'platformio.local.ini')
     config = configparser.ConfigParser()
     if os.path.isfile(ini_path):
-        config_paths = [ini_path]
+        # version.ini is deliberately not a PlatformIO extra_config (see platformio.ini).
+        config_paths = [ini_path, os.path.join(project_dir, 'version.ini')]
         if os.path.isfile(local_ini_path):
             # Match PlatformIO's local override convention: values from the
             # optional local file take precedence over the tracked config.
@@ -120,11 +122,17 @@ def get_crossink_version(project_dir):
     config = _read_ini(project_dir)
     if not config.has_option('crossink', 'version'):
         warn(
-            'No [crossink] version in platformio.ini or platformio.local.ini; '
+            'No [crossink] version in version.ini or platformio.local.ini; '
             'build version will be "0.0.0"'
         )
         return '0.0.0'
     return config.get('crossink', 'version')
+
+
+def get_crossmoe_build_number(project_dir):
+    config = _read_ini(project_dir)
+    number = config.get('crossink', 'build', fallback='')
+    return number if number.isdigit() else ''
 
 
 def get_release_candidate_version(project_dir):
@@ -144,19 +152,8 @@ def get_hardware_version(project_dir, pioenv):
     if os.environ.get('CROSSINK_RC_HASH'):
         return get_release_candidate_version(project_dir)
 
-    if pioenv == 'default':
-        if os.environ.get('CROSSINK_RELEASE_VERSION'):
-            return get_production_version(project_dir)
-        base_version = get_crossink_version(project_dir)
-        branch = get_git_branch(project_dir)
-        return f'{base_version}-dev+{branch}'
-
-    base_version = (
-        get_production_version(project_dir)
-        if os.environ.get('CROSSINK_RELEASE_VERSION')
-        else get_crossink_version(project_dir)
-    )
-    device_suffix = {'sticky': '-sticky', 'x4-pro': '-x4-pro', 'x4-classic': '-x4-classic', 'picco': '-picco', 'eego_a4': '-eego_a4'}[pioenv]
+    base_version = get_production_version(project_dir)
+    device_suffix = {'default': '', 'sticky': '-sticky', 'x4-pro': '-x4-pro', 'x4-classic': '-x4-classic', 'picco': '-picco', 'eego_a4': '-eego_a4'}[pioenv]
     return f'{base_version}{device_suffix}'
 
 
@@ -198,6 +195,7 @@ def inject_version(env):
         ('CROSSINK_SDK_SHA', f'\\"{sdk_sha}\\"'),
         ('CROSSINK_GIT_SHA', f'\\"{get_git_short_sha(project_dir)}\\"'),
         ('CROSSINK_GIT_DIRTY', f'\\"{get_git_dirty(project_dir)}\\"'),
+        ('CROSSINK_BUILD_NUMBER', f'\\"{get_crossmoe_build_number(project_dir)}\\"'),
     ]
 
     if pioenv in {'default', 'sticky', 'x4-pro', 'x4-classic', 'picco', 'eego_a4'}:
@@ -253,6 +251,9 @@ def inject_version(env):
         suffix = f'-{branch}+{short_hash}'
         scoped.append(('CROSSINK_VERSION', f'\\"{ci_version}{suffix}\\"'))
         print(f'CrossInk test build version: {ci_version}{suffix}')
+
+    elif 'simulator' in pioenv:
+        scoped.append(('CROSSINK_VERSION', f'\\"{get_crossink_version(project_dir)}\\"'))
 
     elif pioenv == 'gh_release_rc':
         # CI passes CROSSINK_RC_HASH as an env var; locally we derive it from git.

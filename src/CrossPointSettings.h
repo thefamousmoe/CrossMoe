@@ -12,6 +12,7 @@
 
 #include "ReaderFontSizeStep.h"
 #include "TiltSensitivity.h"
+#include "util/DarkModeSchedule.h"
 #include "util/ReaderStatusBarConfig.h"
 
 class CrossPointSettings : public PersistableStore<CrossPointSettings> {
@@ -119,6 +120,22 @@ class CrossPointSettings : public PersistableStore<CrossPointSettings> {
     INVERTED = 2,       // 480x800 logical coordinates, inverted
     LANDSCAPE_CCW = 3,  // 800x480 logical coordinates, native panel orientation
     ORIENTATION_COUNT
+  };
+
+  // Reader auto-rotate from the motion sensor (IMU devices only).
+  // Stored values stay fixed; the menus list them as Off, Flip, Sideways,
+  // Flip + Sideways. Sideways turns between portrait and either landscape but
+  // never shows portrait upside down.
+  enum AUTO_ROTATE : uint8_t {
+    AUTO_ROTATE_OFF = 0,
+    AUTO_ROTATE_FLIP_ONLY = 1,
+    AUTO_ROTATE_ALL = 2,
+    AUTO_ROTATE_SIDEWAYS = 3
+  };
+  enum AUTO_ROTATE_DELAY : uint8_t {
+    AUTO_ROTATE_DELAY_SHORT = 0,
+    AUTO_ROTATE_DELAY_NORMAL = 1,
+    AUTO_ROTATE_DELAY_LONG = 2
   };
 
   // Front button layout options (legacy)
@@ -296,6 +313,14 @@ class CrossPointSettings : public PersistableStore<CrossPointSettings> {
     SELECT_CHAPTER = 38,
     ROTATE_FLIP = 39,
     TOGGLE_PAGE_TURN_GESTURES = 40,
+    // Open the current page's picture in the zoom viewer (EPUB reader only).
+    ZOOM_IMAGE = 41,
+    // Pick a word on the page and list every place it appears in the book.
+    SEARCH_BOOK = 42,
+    // Turn auto-rotate off, or back on in the mode it last used (readers only).
+    TOGGLE_AUTO_ROTATE = 43,
+    // Open the book's bookmark list (EPUB reader only).
+    VIEW_BOOKMARKS = 44,
     SHORT_PWRBTN_COUNT
   };
 
@@ -437,6 +462,10 @@ class CrossPointSettings : public PersistableStore<CrossPointSettings> {
     LONG_MENU_SELECT_CHAPTER = 27,
     LONG_MENU_ROTATE_FLIP = 28,
     LONG_MENU_TOGGLE_PAGE_TURN_GESTURES = 29,
+    LONG_MENU_ZOOM_IMAGE = 30,
+    LONG_MENU_SEARCH_BOOK = 31,
+    LONG_MENU_TOGGLE_AUTO_ROTATE = 32,
+    LONG_MENU_VIEW_BOOKMARKS = 33,
     LONG_PRESS_MENU_ACTION_COUNT
   };
 
@@ -463,6 +492,12 @@ class CrossPointSettings : public PersistableStore<CrossPointSettings> {
   // Night mode: inverted output polarity, applied to every activity per render
   // by ActivityManager. Quick Resume preserves it; other sleep screens remain normal.
   uint8_t screenInverted = 0;
+  uint8_t darkModeScheduleEnabled = 0;
+  uint8_t darkModeOnSlot = DarkModeSchedule::kDefaultOn;
+  uint8_t darkModeOffSlot = DarkModeSchedule::kDefaultOff;
+  // Saved with screenInverted so an interrupted write cannot advance them independently.
+  uint64_t darkModeAppliedBoundary = 0;
+  bool slideSwitchControlsDarkMode() const;
   // Sleep screen cover mode settings
   uint8_t sleepScreenCoverMode = FIT;
   // Sleep screen cover filter
@@ -514,7 +549,7 @@ class CrossPointSettings : public PersistableStore<CrossPointSettings> {
   // time-only syncs do not unlock date display with stale RTC date registers.
   uint8_t clockDateHasBeenSynced = 0;
   // Text rendering settings
-  uint8_t extraParagraphSpacing = 1;
+  uint8_t extraParagraphSpacing = 0;
   uint8_t forceParagraphIndents = 0;
   uint8_t textAntiAliasing = 1;
   uint8_t twoToneTextAA = 0;
@@ -568,6 +603,12 @@ class CrossPointSettings : public PersistableStore<CrossPointSettings> {
   // EPUB reading orientation settings
   // 0 = portrait (default), 1 = landscape clockwise, 2 = inverted, 3 = landscape counter-clockwise
   uint8_t orientation = PORTRAIT;
+  // Follow the device when it is turned upside down and/or sideways in a reader.
+  uint8_t autoRotate = AUTO_ROTATE_OFF;
+  uint8_t autoRotateDelay = AUTO_ROTATE_DELAY_NORMAL;
+  // Mode the Auto-Rotate shortcut turns back on. Not shown in the settings
+  // list; remembered whenever the shortcut turns auto-rotate off.
+  uint8_t autoRotateLastOn = AUTO_ROTATE_ALL;
   // Legacy layouts are retained for migration only.
   uint8_t frontButtonLayout = BACK_CONFIRM_LEFT_RIGHT;
   uint8_t sideButtonLayout = PREV_NEXT;
@@ -607,9 +648,11 @@ class CrossPointSettings : public PersistableStore<CrossPointSettings> {
   uint8_t lineHeightPercent = 100;
   uint8_t wordSpacing = 0;
   uint8_t characterSpacing = 5;  // 0..10 represents -5..+5; each step is half a pixel.
-  uint8_t paragraphAlignment = JUSTIFIED;
+  uint8_t paragraphAlignment = BOOK_STYLE;
   // Auto-sleep timeout setting (default 10 minutes). Legacy sleepTimeout enum values are migration-only.
   uint8_t sleepTimeoutMinutes = 10;
+  // Skip the inactivity sleep while USB power is detected (the timer restarts on unplug).
+  uint8_t stayAwakeWhenPlugged = 0;
   // Quarter-dBm ceiling; 0 preserves the driver's default transmit power.
   uint8_t wifiTransmitPower = 0;
   // E-ink refresh frequency (default 15 pages)
@@ -638,6 +681,8 @@ class CrossPointSettings : public PersistableStore<CrossPointSettings> {
   // UI Theme
   uint8_t uiTheme = LYRA;
   uint8_t swapLibraryFileBrowser = 0;
+  // Lyra Carousel: side buttons move books, front Left/Right move the menu icons.
+  uint8_t carouselSwapButtons = 0;
   bool supportsLibraryFileBrowserSwap() const { return uiTheme == MINIMAL || uiTheme == DASHBOARD; }
   bool isLibraryFileBrowserSwapped() const { return supportsLibraryFileBrowserSwap() && swapLibraryFileBrowser; }
   // Recently Opened layout in Library; keep the original raw values for older settings.
@@ -666,6 +711,7 @@ class CrossPointSettings : public PersistableStore<CrossPointSettings> {
   char dictionarySdFontFamilyName[64] = "";
   // Zero follows the active reader size.
   uint8_t dictionaryFontPointSize = 0;
+  uint8_t batteryLogging = 0;
   uint8_t pluginsEnabled = 0;
   uint8_t pluginHubPromptHidden = 0;
   // Show hidden files/directories (starting with '.') in the file browser (0 = hidden, 1 = show)
@@ -674,6 +720,8 @@ class CrossPointSettings : public PersistableStore<CrossPointSettings> {
   uint8_t libraryUseMetadata = 1;
   uint8_t librarySortMethod = 4;
   uint8_t librarySortDescending = 1;
+  // View Bookmarks order (EpubReaderBookmarkListActivity::Sort). 0 = custom.
+  uint8_t bookmarkSortOrder = 0;
   uint8_t libraryListExpanded = 1;
   uint8_t libraryShowSeries = 1;
   uint8_t libraryShowGenre = 1;
@@ -696,7 +744,9 @@ class CrossPointSettings : public PersistableStore<CrossPointSettings> {
   uint8_t readingIdleTimeThresholdUnits = 30;
   // Image rendering mode in EPUB reader
   uint8_t imageRendering = IMAGES_DISPLAY;
-  uint8_t imageGrayscale = 1;
+  uint8_t imageGrayscale = 0;  // CrossMoe: black and white unless the reader picks gray
+  // CrossMoe (X3): show EPUB picture pages in one gray pass, with no black-and-white first
+  uint8_t directPictureGray = 0;
   // Long-press Confirm (menu button) quick action in reader (0 = off)
   uint8_t longPressMenuAction = LONG_MENU_OFF;
   // Long-press Back quick action in reader (defaults to the historical file browser shortcut)
@@ -746,7 +796,7 @@ class CrossPointSettings : public PersistableStore<CrossPointSettings> {
 
   ~CrossPointSettings() = default;
 
-  static constexpr uint16_t POWER_BUTTON_LONG_PRESS_MS = 400;
+  static constexpr uint16_t POWER_BUTTON_LONG_PRESS_MS = 300;
   static constexpr uint16_t POWER_BUTTON_WAKE_SHORT_MS = 10;
   static constexpr uint16_t POWER_BUTTON_WAKE_LONG_MS = POWER_BUTTON_LONG_PRESS_MS;
   static constexpr uint8_t MIN_SLEEP_TIMEOUT_MINUTES = 1;

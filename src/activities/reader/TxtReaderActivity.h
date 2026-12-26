@@ -93,6 +93,7 @@ class TxtReaderActivity final : public Activity {
   void loadProgress();
   void toggleDarkMode();
   void toggleHomeButtonInReader();
+  void toggleAutoRotate();
   bool consumeLongPowerButtonRelease();
   bool consumeLongPowerButtonHold();
   static bool supportsQuickAction(CrossPointSettings::SHORT_PWRBTN action);
@@ -136,6 +137,9 @@ class TxtReaderActivity final : public Activity {
   void render(RenderLock&&) override;
   bool handleTwoFingerSwipeAction(CrossPointSettings::TWO_FINGER_SWIPE_ACTION action) override;
   bool handleTwoFingerRotation(bool clockwise) override;
+#if CROSSINK_APP_CAP_TOUCH
+  void cancelPendingReaderPinch() override { pinchFontGesture.cancel(); }
+#endif
   bool prepareManualRefresh() override {
     pagesUntilFullRefresh = -1;
     return true;

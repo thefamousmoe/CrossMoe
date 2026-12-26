@@ -11,6 +11,7 @@
 #include <freertos/task.h>
 
 #include <algorithm>
+#include <cctype>
 #include <cmath>
 #include <cstring>
 #include <limits>
@@ -24,6 +25,7 @@
 #include "MappedInputManager.h"
 #include "Memory.h"
 #include "PageWordGeometry.h"
+#include "ReaderRefreshScope.h"
 #include "ReaderRuling.h"
 #include "ReaderUtils.h"
 #include "components/UITheme.h"
@@ -175,6 +177,13 @@ void DictionaryWordSelectActivity::onEnter() {
     return;
   }
   autoLookupInitialWord_ = false;
+  if (searchMode_) {
+    static constexpr StrId choices[] = {StrId::STR_SEARCH_PICK_WORD, StrId::STR_SEARCH_TYPE};
+    searchChooser_.show(StrId::STR_SEARCH_BOOK, choices, 2, 0,
+                        [this](const int index) { typeSearchChosen_ = index == 1; });
+    searchChooser_.setCancelCallback([this] { searchChooserCancelled_ = true; });
+    framebufferContainsPage_ = false;  // the page is redrawn under the chooser
+  }
   requestUpdate();
 }
 
@@ -675,9 +684,9 @@ bool DictionaryWordSelectActivity::extractWords() {
 
       bool partSucceeded = true;
       const size_t prefixBytes = block->visibleWordText(wordIndex) - wordText;
-      int fullWordWidth =
-          renderer.getTextAdvanceX(wordFontId, wordText + prefixBytes, wordStyle, 0,
-                                   CrossPointSettings::characterSpacingLevel(SETTINGS.characterSpacing));
+      int fullWordWidth = renderer.getTextAdvanceX(wordFontId, wordText + prefixBytes, wordStyle, 0,
+                                                   CrossPointSettings::characterSpacingLevel(SETTINGS.characterSpacing),
+                                                   block->displayForm(wordIndex));
       if (wordIndex + 1 < sourceWordCount && block->wordXpos(wordIndex + 1) > block->wordXpos(wordIndex)) {
         fullWordWidth =
             std::min(fullWordWidth, static_cast<int>(block->wordXpos(wordIndex + 1) - block->wordXpos(wordIndex)));
@@ -779,6 +788,7 @@ bool DictionaryWordSelectActivity::captureClippingRequest() {
   return true;
 }
 
+#if CROSSINK_APP_CAP_TOUCH
 bool DictionaryWordSelectActivity::selectFirstWordForTouchDrag() {
   const auto* first = navigator.getWordAt(0);
   if (!first) return false;
@@ -793,11 +803,7 @@ void DictionaryWordSelectActivity::finishTouchLookupOnCurrentPage(const std::str
                                                                   const DictionaryClippingRequest& request) {
   pendingClippingRequest_ = request;
   hasPendingClippingRequest_ = true;
-#if CROSSINK_APP_CAP_TOUCH
   showTouchSelectionActions(phrase, wordCount);
-#else
-  controller.lookupOrPopup(phrase, wordCount);
-#endif
 }
 
 bool DictionaryWordSelectActivity::continueTouchSelectionOnNextPage() {
@@ -871,14 +877,12 @@ bool DictionaryWordSelectActivity::continueTouchSelectionOnNextPage() {
     crossPageLookupWordCount_ = prefixWordCount;
     crossPageMergedFirstWord_ = std::move(mergedFirstWord);
     crossPageFirstWordWasMerged_ = firstWordWasMerged;
-#if CROSSINK_APP_CAP_TOUCH
     // The finger is still at the old page's bottom. Keep the new first-word
     // endpoint until it moves again, instead of selecting the whole next page.
     int x = touchDragX_, y = touchDragY_;
     mappedInput.isScreenTouchHeld(x, y);
     resetTouchDragTracking(x, y);
     touchDragOffsetX_ = touchDragOffsetY_ = 0;
-#endif
   }
   requestUpdate();
   return true;
@@ -901,6 +905,8 @@ std::string DictionaryWordSelectActivity::finishTouchLookupPhrase() {
   crossPageLookupPrefix_ += phrase;
   return crossPageLookupPrefix_;
 }
+
+#endif
 
 void DictionaryWordSelectActivity::resetCrossPageSelection() {
   hasCrossPageSelection_ = false;
@@ -1280,11 +1286,65 @@ bool DictionaryWordSelectActivity::beginTouchPress(const TextSelectionOverlay::L
 }
 #endif
 
+namespace {
+// Strip surrounding punctuation (quotes, commas, possessive marks) but keep
+// the word's own letters and inner punctuation, e.g. "Vin's," -> "Vin".
+std::string trimSearchText(const std::string& raw) {
+  auto isAsciiWord = [](const unsigned char c) { return std::isalnum(c) != 0; };
+  size_t begin = 0;
+  size_t end = raw.size();
+  while (begin < end && !isAsciiWord(static_cast<unsigned char>(raw[begin])) &&
+         static_cast<unsigned char>(raw[begin]) < 0x80)
+    ++begin;
+  // Skip a leading curly quote (E2 80 9C / E2 80 98).
+  while (begin + 2 < end && static_cast<unsigned char>(raw[begin]) == 0xE2 &&
+         static_cast<unsigned char>(raw[begin + 1]) == 0x80)
+    begin += 3;
+  // Drop a trailing possessive ('s or ’s) and punctuation.
+  while (end > begin) {
+    const auto last = static_cast<unsigned char>(raw[end - 1]);
+    if (last < 0x80 && !isAsciiWord(last)) {
+      --end;
+      continue;
+    }
+    if (end - begin >= 3 && last >= 0x80 && static_cast<unsigned char>(raw[end - 3]) == 0xE2) {
+      end -= 3;  // trailing curly quote
+      continue;
+    }
+    break;
+  }
+  std::string text = raw.substr(begin, end - begin);
+  for (const char* suffix : {"'s", "\xE2\x80\x99s"}) {
+    const size_t n = std::strlen(suffix);
+    if (text.size() > n + 1 && text.compare(text.size() - n, n, suffix) == 0) {
+      text.resize(text.size() - n);
+      break;
+    }
+  }
+  return text;
+}
+}  // namespace
+
 void DictionaryWordSelectActivity::loop() {
+  if (finishForReaderDetourHold()) return;  // Back held: straight back to the reading page
   if (ignoreInitialBackRelease_) {
     if (mappedInput.wasReleased(MappedInputManager::Button::Back) ||
         !mappedInput.isPressed(MappedInputManager::Button::Back)) {
       ignoreInitialBackRelease_ = false;
+    }
+    return;
+  }
+
+  if (searchChooser_.handleInput(mappedInput, [this] { requestUpdate(); })) {
+    if (searchChooser_.isActive()) return;
+    searchChooser_.clear();
+    if (searchChooserCancelled_) {
+      DictUtils::cancelAndFinish(*this);
+    } else if (typeSearchChosen_) {
+      setResult(WordResult{});
+      finish();
+    } else {
+      forceFullRepaintOnNextRender();
     }
     return;
   }
@@ -1375,6 +1435,35 @@ void DictionaryWordSelectActivity::loop() {
     return;
   }
 
+  if (searchMode_) {
+    // Same gestures as lookup: Confirm searches the word; holding Confirm
+    // selects a phrase. The navigator also swallows the Confirm that opened us.
+    std::string phrase;
+    const auto action = navigator.handleMultiSelectInput(mappedInput, phrase);
+    if (action == WordSelectNavigator::MultiSelectAction::PhraseReady) {
+      const std::string text = trimSearchText(phrase);
+      if (!text.empty()) {
+        setResult(WordResult{text});
+        finish();
+        return;
+      }
+    }
+    if (action != WordSelectNavigator::MultiSelectAction::None) {
+      requestUpdate();
+      return;
+    }
+    if (navigator.isMultiSelecting()) return;
+    if (mappedInput.wasReleased(MappedInputManager::Button::Confirm)) {
+      const auto* selected = navigator.getSelected();
+      const std::string word = selected ? trimSearchText(navigator.getLookup(*selected)) : std::string{};
+      if (!word.empty()) {
+        setResult(WordResult{word});
+        finish();
+      }
+    }
+    return;
+  }
+
   if (controller.handleMultiSelect(navigator)) {
     if (controller.isLookingUp()) captureClippingRequest();
     return;
@@ -1411,7 +1500,7 @@ void DictionaryWordSelectActivity::render(RenderLock&&) {
       // transition failures on consecutive fast partial refreshes, so it's intentionally not
       // wired up here. The savings come from skipping page->render, which dominates the
       // pre-optimization cost; the full push at the end is a hardware floor (~444ms).
-      renderer.displayBuffer(HalDisplay::FAST_REFRESH);
+      ReaderUtils::displayTextSelection(renderer);
       prevHighlightIdx_ = currIdx;
       return;
     }
@@ -1446,9 +1535,9 @@ void DictionaryWordSelectActivity::render(RenderLock&&) {
 
       prewarmHighlightGlyphs(currIdx);
 
-      auto setup =
+      const auto highlight =
           navigator.renderHighlightDifferential(renderer, lineHeight, /*prevWordIdx=*/-1, currIdx, foregroundBlack);
-      bool snapshotPrimed = setup.has_value();
+      bool snapshotPrimed = highlight.has_value();
       if (!snapshotPrimed) {
         // Hyphenated wrap or oversize capture. The framebuffer still holds
         // the page, but we cannot prime the snapshot for the differential
@@ -1459,11 +1548,11 @@ void DictionaryWordSelectActivity::render(RenderLock&&) {
         // on entry.
         navigator.renderHighlight(renderer, lineHeight, foregroundBlack);
       }
-      DictUtils::drawWordSelectButtonHints(renderer, mappedInput, navigator);
+      DictUtils::drawWordSelectButtonHints(renderer, mappedInput, navigator, searchMode_ ? tr(STR_SEARCH) : nullptr);
 #if CROSSINK_APP_CAP_TOUCH
       drawTouchSelection();
 #endif
-      renderer.displayBuffer(HalDisplay::FAST_REFRESH);
+      ReaderUtils::displayTextSelection(renderer);
       prevHighlightIdx_ = currIdx;
       nextRenderMode_ = snapshotPrimed ? RenderMode::Differential : RenderMode::FullPage;
       return;
@@ -1485,7 +1574,7 @@ void DictionaryWordSelectActivity::render(RenderLock&&) {
 #if CROSSINK_APP_CAP_TOUCH
     drawTouchSelection();
 #endif
-    renderer.displayBuffer(HalDisplay::FAST_REFRESH);
+    ReaderUtils::displayTextSelection(renderer);
     return;
   }
   if (page->hasImages()) {
@@ -1507,6 +1596,12 @@ void DictionaryWordSelectActivity::render(RenderLock&&) {
   ReaderRuling::drawSelectionPage(renderer, *page, SETTINGS.getReaderFontId(), marginLeft, marginTop);
   page->renderImages(renderer, SETTINGS.getReaderFontId(), marginLeft, marginTop, foregroundBlack, false);
 
+  if (searchChooser_.processRender(renderer, mappedInput)) {
+    nextRenderMode_ = RenderMode::FullPage;
+    prevHighlightIdx_ = -1;
+    return;
+  }
+
   // Set up snapshot AND draw the highlight via the differential entry point with
   // prevWordIdx = -1 (no previous highlight to wipe). This both draws the highlight
   // for this frame and primes snapshot_ so the next frame can run the fast path.
@@ -1520,19 +1615,19 @@ void DictionaryWordSelectActivity::render(RenderLock&&) {
   // it's also the only call site that must pass -1.
   bool snapshotPrimed = false;
   if (currIdx >= 0) {
-    auto setup =
+    const auto highlight =
         navigator.renderHighlightDifferential(renderer, lineHeight, /*prevWordIdx=*/-1, currIdx, foregroundBlack);
-    snapshotPrimed = setup.has_value();
+    snapshotPrimed = highlight.has_value();
   }
   if (!snapshotPrimed) {
     navigator.renderHighlight(renderer, lineHeight, foregroundBlack);
   }
 
-  DictUtils::drawWordSelectButtonHints(renderer, mappedInput, navigator);
+  DictUtils::drawWordSelectButtonHints(renderer, mappedInput, navigator, searchMode_ ? tr(STR_SEARCH) : nullptr);
 #if CROSSINK_APP_CAP_TOUCH
   drawTouchSelection();
 #endif
-  renderer.displayBuffer(HalDisplay::FAST_REFRESH);
+  ReaderUtils::displayTextSelection(renderer);
 
   prevHighlightIdx_ = currIdx;
   nextRenderMode_ = snapshotPrimed ? RenderMode::Differential : RenderMode::FullPage;

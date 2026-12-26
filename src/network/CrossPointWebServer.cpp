@@ -33,6 +33,7 @@
 #include <Logging.h>
 #include <Memory.h>
 #include <WiFi.h>
+#include <ZipFile.h>
 #include <esp_efuse.h>
 #include <esp_efuse_table.h>
 
@@ -40,8 +41,11 @@
 #include <cctype>
 #include <cstring>
 #include <iterator>
+#include <string_view>
 
 #include "AppVersion.h"
+#include "BookmarkSort.h"
+#include "BookmarkStore.h"
 #include "CrossPointSettings.h"
 #include "FontInstaller.h"
 #include "OpdsServerStore.h"
@@ -53,6 +57,7 @@
 #include "WifiCredentialStore.h"
 #include "activities/boot_sleep/ImageFolderIndex.h"
 #include "components/HeaderDate.h"
+#include "html/BookmarksPageHtml.generated.h"
 #include "html/FilesPageHtml.generated.h"
 #include "html/FontsPageHtml.generated.h"
 #include "html/HomePageHtml.generated.h"
@@ -67,6 +72,7 @@
 #include "util/BookMoveUtils.h"
 #include "util/FontFamilyLabel.h"
 #include "util/OpdsDownloadFolder.h"
+#include "util/PluginLocations.h"
 #include "util/ReaderStatusBarJson.h"
 #include "util/StringUtils.h"
 
@@ -150,6 +156,10 @@ uint8_t enumDisplayIndexForWeb(const SettingInfo& setting, uint8_t rawValue) {
 
 bool isWebSettingAvailable(const SettingInfo& setting) {
   if (isTiltPageTurnSetting(setting) && !QuickActions::supportsTiltPageTurn()) return false;
+  // The on-device time picker presents clock times, not raw half-hour indices.
+  if (setting.nameId == StrId::STR_DARK_MODE_SCHEDULE || setting.nameId == StrId::STR_DARK_MODE_ON_AT ||
+      setting.nameId == StrId::STR_DARK_MODE_OFF_AT)
+    return false;
 
   if (setting.category == StrId::STR_STATUS_BARS || setting.nameId == StrId::STR_HIDE_CLOCK ||
       settingKeyIs(setting, "displayStatusBarTextSize")) {
@@ -395,6 +405,28 @@ bool isProtectedPath(const String& path) {
 
   return false;
 }
+
+// The existing Protected Content plugin reads these files through the web File Manager.
+// Scope the hidden-path exception to its installed folder and legacy storage location.
+std::string_view protectedContentActivationFilename(const std::string_view directory) {
+  constexpr char PLUGIN_NAME[] = "protected-content";
+  constexpr std::string_view LEGACY_DIRECTORY = "/.crosspoint";
+  const size_t slash = directory.rfind('/');
+  if (directory != LEGACY_DIRECTORY &&
+      (slash == std::string_view::npos || directory.substr(slash + 1) != PLUGIN_NAME)) {
+    return {};
+  }
+
+  const auto pluginDirectory = PluginLocations::findPluginDir(PLUGIN_NAME);
+  if (pluginDirectory.empty() || !Storage.exists((pluginDirectory + "/plugin.js").c_str())) return {};
+  if (directory == LEGACY_DIRECTORY) return "content-activation.json";
+  if (directory == pluginDirectory) return "activation.json";
+  return {};
+}
+
+bool isProtectedContentStateFile(const std::string_view name, const std::string_view activationFilename) {
+  return !activationFilename.empty() && (name == "content.key" || name == activationFilename);
+}
 }  // namespace
 
 namespace webtransfer {
@@ -479,10 +511,13 @@ void CrossPointWebServer::begin() {
   server->on("/style.css", HTTP_GET, [this] { handleStyleCss(); });
   server->on("/logo.png", HTTP_GET, [this] { handleLogo(); });
 
-  server->on("/plugin-host.js", HTTP_GET, [this] {
+  const auto servePluginHost = [this] {
     server->sendHeader("Content-Encoding", "gzip");
     server->send_P(200, "application/javascript", PluginHostJs, PluginHostJsCompressedSize);
-  });
+  };
+  server->on("/js/plugin-host.js", HTTP_GET, servePluginHost);
+  server->on("/plugin-host.js", HTTP_GET, servePluginHost);  // legacy CrossInk web clients
+  server->on("/plugins", HTTP_GET, [this] { handlePluginsPage(); });
   server->on("/api/plugins", HTTP_GET, [this] { handlePluginList(); });
   server->on("/plugin", HTTP_GET, [this] { handlePluginFile(); });
   server->on("/plugins-run", HTTP_GET, [this] { handlePluginRunnerPage(); });
@@ -582,6 +617,24 @@ void CrossPointWebServer::begin() {
   server->on("/api/fonts/delete", HTTP_POST, [this] {
     if (!webtransfer::rejectMutationDuringWebSocketUpload(*server)) handleFontDelete();
   });
+
+  // Bookmark endpoints
+  server->on("/bookmarks", HTTP_GET, [this] { handleBookmarksPage(); });
+  server->on("/api/bookmarks", HTTP_GET, [this] { handleBookmarkBooks(); });
+  server->on("/api/bookmarks/list", HTTP_GET, [this] { handleBookmarkList(); });
+  server->on("/api/bookmarks/rename", HTTP_POST, [this] {
+    if (!webtransfer::rejectMutationDuringWebSocketUpload(*server)) handleBookmarkRename();
+  });
+  server->on("/api/bookmarks/move", HTTP_POST, [this] {
+    if (!webtransfer::rejectMutationDuringWebSocketUpload(*server)) handleBookmarkMove();
+  });
+  server->on("/api/bookmarks/delete", HTTP_POST, [this] {
+    if (!webtransfer::rejectMutationDuringWebSocketUpload(*server)) handleBookmarkDelete();
+  });
+  server->on("/api/bookmarks/sort", HTTP_POST, [this] {
+    if (!webtransfer::rejectMutationDuringWebSocketUpload(*server)) handleBookmarkSortSet();
+  });
+  server->on("/api/bookmarks/entry", HTTP_GET, [this] { handleBookmarkEntry(); });
 
   // OPDS server endpoints
   server->on("/api/opds", HTTP_GET, [this] { handleGetOpdsServers(); });
@@ -855,6 +908,11 @@ void CrossPointWebServer::handleStatus() const {
   doc["version"] = AppVersion::version();
   doc["firmwareFamily"] = firmwareidentity::FAMILY;
   doc["pluginApi"] = firmwareidentity::PLUGIN_API_VERSION;
+#if CROSSINK_SCALABLE_FONTS
+  doc["embeddedFonts"] = true;
+#else
+  doc["embeddedFonts"] = false;
+#endif
   doc["pluginCapabilities"] = firmwareidentity::PLUGIN_CAPABILITIES;
   doc["ip"] = ipAddr;
   doc["mode"] = apMode ? "AP" : "STA";
@@ -991,9 +1049,15 @@ void CrossPointWebServer::handleFileListData() const {
     currentPath = normalizeWebPath(server->arg("path"));
   }
 
+  std::string_view activationFilename;
   if (isProtectedPath(currentPath)) {
-    server->send(403, "application/json", "[]");
-    return;
+    if (!protectedpaths::isSensitivePath(currentPath.c_str())) {
+      activationFilename = protectedContentActivationFilename(currentPath.c_str());
+    }
+    if (activationFilename.empty()) {
+      server->send(403, "application/json", "[]");
+      return;
+    }
   }
 
   // This response runs on the web-server task, so a TCP-sized heap buffer is
@@ -1021,8 +1085,9 @@ void CrossPointWebServer::handleFileListData() const {
     size_t batchLen;
     char* output;
     JsonDocument* doc;
+    std::string_view activationFilename;
     bool seenFirst;
-  } context{server.get(), batch.get(), 0, output, &doc, false};
+  } context{server.get(), batch.get(), 0, output, &doc, activationFilename, false};
 
   if (batch) {
     batch[context.batchLen++] = '[';
@@ -1035,6 +1100,10 @@ void CrossPointWebServer::handleFileListData() const {
       currentPath.c_str(),
       [](const FileInfo& info, void* rawContext) {
         auto& context = *static_cast<FileListContext*>(rawContext);
+        if (!context.activationFilename.empty() &&
+            (info.isDirectory || !isProtectedContentStateFile(info.name.c_str(), context.activationFilename))) {
+          return;
+        }
         context.doc->clear();
         (*context.doc)["name"] = info.name;
         (*context.doc)["size"] = info.size;
@@ -1098,8 +1167,14 @@ void CrossPointWebServer::handleDownload() const {
   }
 
   if (isProtectedPath(itemPath)) {
-    server->send(403, "text/plain", "Access denied to protected path");
-    return;
+    const std::string_view path(itemPath.c_str(), itemPath.length());
+    const size_t slash = path.rfind('/');
+    if (protectedpaths::isSensitivePath(itemPath.c_str()) ||
+        !isProtectedContentStateFile(path.substr(slash + 1),
+                                     protectedContentActivationFilename(path.substr(0, slash)))) {
+      server->send(403, "text/plain", "Access denied to protected path");
+      return;
+    }
   }
 
   if (!Storage.exists(itemPath.c_str())) {
@@ -1777,6 +1852,13 @@ void CrossPointWebServer::handleGetStatusBars() const {
   const auto combined = [](const char* first, const char* second) { return std::string(first) + " (" + second + ")"; };
   addOption(ReaderStatusBarItem::TimeLeftBook, combined(tr(STR_TIME_LEFT), tr(STR_BOOK)).c_str());
   addOption(ReaderStatusBarItem::TimeLeftChapter, combined(tr(STR_TIME_LEFT), tr(STR_CHAPTER)).c_str());
+  addOption(ReaderStatusBarItem::SessionWpm, tr(STR_STATUS_BAR_SESSION_WPM));
+  addOption(ReaderStatusBarItem::BookWpm, tr(STR_STATUS_BAR_BOOK_WPM));
+  char wpmPreview[48];
+  snprintf(wpmPreview, sizeof(wpmPreview), tr(STR_STATUS_BAR_WPM_FORMAT), 245UL);
+  doc["wpmPreview"] = wpmPreview;
+  snprintf(wpmPreview, sizeof(wpmPreview), tr(STR_STATUS_BAR_WPM_FORMAT), 220UL);
+  doc["bookWpmPreview"] = wpmPreview;
   addOption(ReaderStatusBarItem::ChapterPageCount, tr(STR_CHAPTER_PAGE_COUNT));
   addOption(ReaderStatusBarItem::StablePageNumber, tr(STR_STABLE_PAGE_NUMBERS));
   addOption(ReaderStatusBarItem::BookProgressPercentage, tr(STR_BOOK_PROGRESS_PERCENTAGE));
@@ -1875,7 +1957,6 @@ void CrossPointWebServer::handleGetSettings() const {
   // Own one request-scoped catalog; release descriptors and nested options
   // when the response completes instead of retaining them throughout reading.
   sdFontSystem.refreshIfDirty();
-  const auto settings = getBaseSettingsList();
   const auto& fontFamilies = sdFontSystem.registry().getFamilies();
   const SdCardFontFamilyInfo* selectedSdFamily =
       SETTINGS.sdFontFamilyName[0] == '\0' ? nullptr : sdFontSystem.registry().findFamily(SETTINGS.sdFontFamilyName);
@@ -1886,10 +1967,15 @@ void CrossPointWebServer::handleGetSettings() const {
 
   WebJsonWriter output(*server);
   bool seenFirst = false;
+  bool failed = false;
   JsonDocument doc;
 
-  for (const auto& s : settings) {
-    if (!s.key || !isWebSettingAvailable(s)) continue;  // Skip ACTION-only and unavailable entries.
+  // One setting at a time: building the whole list needs one ~33 KB block,
+  // which may not be free while Wi-Fi and the server are running.
+  forEachBaseSetting([&](SettingInfo&& setting) {
+    if (failed) return;
+    const SettingInfo& s = setting;
+    if (!s.key || !isWebSettingAvailable(s)) return;  // Skip ACTION-only and unavailable entries.
 
     doc.clear();
     doc["key"] = s.key;
@@ -1994,13 +2080,12 @@ void CrossPointWebServer::handleGetSettings() const {
         break;
       }
       default:
-        continue;
+        return;
     }
 
     if (doc.overflowed()) {
       LOG_ERR("WEB", "OOM: web settings entry");
-      server->client().stop();
-      sdFontSystem.releaseRegistry();
+      failed = true;
       return;
     }
     if (seenFirst) output.append(",");
@@ -2008,8 +2093,13 @@ void CrossPointWebServer::handleGetSettings() const {
     output.flush();
     seenFirst = true;
     yield();  // Allow WiFi and other tasks to run during a slow send.
-  }
+  });
 
+  if (failed) {
+    server->client().stop();
+    sdFontSystem.releaseRegistry();
+    return;
+  }
   server->sendContent("]");
   server->sendContent("");
   sdFontSystem.releaseRegistry();
@@ -2043,14 +2133,25 @@ void CrossPointWebServer::handlePostSettings() {
   const std::string previousFolder = SETTINGS.opdsDownloadFolder;
 
   sdFontSystem.refreshIfDirty();
-  const auto& settings = getSettingsList(&sdFontSystem.registry());
+  const SdCardFontRegistry* fontRegistry = &sdFontSystem.registry();
+  // Filter with the values from before this save, as the whole-list version did.
+  const bool trackReadingStats = SETTINGS.shouldTrackReadingStats();
   int applied = 0;
   uint8_t CrossPointSettings::* twoFingerSwipeEdited = nullptr;
 
+  // Check settings one at a time instead of building the whole list (~33 KB in
+  // one block, which may not be free while Wi-Fi and the server are running).
+  std::vector<SettingInfo> one;
+  one.reserve(1);
   std::unique_lock<std::mutex> settingsLock(SETTINGS.getMutex());
-  for (const auto& s : settings) {
-    if (!s.key || !isWebSettingAvailable(s)) continue;
-    if (!doc[s.key].is<JsonVariant>()) continue;
+  forEachBaseSetting([&](SettingInfo&& setting) {
+    one.clear();
+    one.push_back(std::move(setting));
+    applyDeviceSettingFilters(one, fontRegistry, trackReadingStats);
+    if (one.empty()) return;
+    const SettingInfo& s = one.front();
+    if (!s.key || !isWebSettingAvailable(s)) return;
+    if (!doc[s.key].is<JsonVariant>()) return;
 
     switch (s.type) {
       case SettingType::TOGGLE: {
@@ -2113,7 +2214,7 @@ void CrossPointWebServer::handlePostSettings() {
       default:
         break;
     }
-  }
+  });
 
   if (twoFingerSwipeEdited != nullptr) {
     CrossPointSettings::normalizeTwoFingerSwipeActions(SETTINGS, twoFingerSwipeEdited);
@@ -2133,6 +2234,287 @@ void CrossPointWebServer::handlePostSettings() {
 }
 
 // ---- OPDS Server API ----
+
+namespace {
+// Progress as sent to the page, to check that an index still means the same row.
+uint32_t bookmarkPosition(const Bookmark& bookmark) {
+  return static_cast<uint32_t>(std::clamp(bookmark.progress, 0.0f, 1.0f) * 1000000.0f + 0.5f);
+}
+
+// Loads one book's bookmarks. Title and author come from the stored file, since
+// saving writes them back.
+bool loadStoredBookmarks(BookmarkStore& store, const std::string& path, const std::string& type) {
+  struct Search {
+    const std::string& path;
+    const std::string& type;
+    std::string title;
+    std::string author;
+    bool found;
+  } search{path, type, {}, {}, false};
+  const bool scanned = BookmarkStore::forEachBookmarkedBook(
+      [](void* context, const BookmarkedBookEntry& book) {
+        auto& wanted = *static_cast<Search*>(context);
+        if (book.bookPath != wanted.path || book.bookType != wanted.type) return true;
+        wanted.title = book.bookTitle;
+        wanted.author = book.bookAuthor;
+        wanted.found = true;
+        return false;
+      },
+      &search);
+  return scanned && search.found && store.loadForBook(path, search.title, search.author, type);
+}
+
+// Reads a change request and loads the row it names. Sends the error and returns
+// false if that row is no longer the one the page was showing.
+bool openBookmarkRow(WebServer& server, JsonDocument& doc, BookmarkStore& store, size_t& index) {
+  if (!server.hasArg("plain")) {
+    server.send(400, "text/plain", "Missing JSON body");
+    return false;
+  }
+  const String body = server.arg("plain");
+  if (deserializeJson(doc, body)) {
+    server.send(400, "text/plain", "Invalid JSON");
+    return false;
+  }
+  if (!loadStoredBookmarks(store, doc["path"] | std::string(""), doc["type"] | std::string(""))) {
+    server.send(500, "text/plain", "Could not load this book's bookmarks");
+    return false;
+  }
+  index = doc["index"] | SIZE_MAX;
+  const auto& bookmarks = store.getBookmarks();
+  if (index >= bookmarks.size() || bookmarks[index].spineIndex != (doc["spine"] | -1) ||
+      bookmarkPosition(bookmarks[index]) != (doc["position"] | UINT32_MAX)) {
+    server.send(409, "text/plain", "The bookmarks changed. Reload the page.");
+    return false;
+  }
+  return true;
+}
+
+// Sends one file from inside an EPUB straight to the browser.
+class BookEntryOutput final : public Print {
+ public:
+  explicit BookEntryOutput(Print& out) : out_(out) {}
+  size_t write(const uint8_t value) override { return write(&value, 1); }
+  size_t write(const uint8_t* data, const size_t length) override {
+    size_t written = 0;
+    while (written < length) {
+      const size_t wrote = out_.write(data + written, length - written);
+      if (wrote == 0) break;
+      written += wrote;
+    }
+    yield();
+    return written;
+  }
+
+ private:
+  Print& out_;
+};
+}  // namespace
+
+void CrossPointWebServer::handleBookmarksPage() const {
+  sendStaticContent(server.get(), BookmarksPageHtml, sizeof(BookmarksPageHtml), BookmarksPageHtmlETag);
+}
+
+void CrossPointWebServer::handleBookmarkBooks() const {
+  server->setContentLength(CONTENT_LENGTH_UNKNOWN);
+  server->send(200, "application/json", "");
+  server->sendContent("[");
+
+  WebJsonWriter json(*server);
+  struct Output {
+    WebJsonWriter& json;
+    bool any;
+  } output{json, false};
+  // One book at a time: no list of every title and path is held while Wi-Fi is up.
+  const bool scanned = BookmarkStore::forEachBookmarkedBook(
+      [](void* context, const BookmarkedBookEntry& book) {
+        auto& out = *static_cast<Output*>(context);
+        if (out.any) out.json.append(",");
+        out.any = true;
+        out.json.append("{\"path\":");
+        out.json.appendJsonString(book.bookPath.c_str());
+        out.json.append(",\"title\":");
+        out.json.appendJsonString(book.bookTitle.c_str());
+        out.json.append(",\"type\":");
+        out.json.appendJsonString(book.bookType.c_str());
+        out.json.append(",\"count\":");
+        out.json.appendUnsigned(book.count);
+        out.json.append("}");
+        out.json.flush();
+        yield();
+        return true;
+      },
+      &output);
+  if (!scanned) LOG_ERR("WEB", "Could not read the bookmark folder");
+  json.append("]");
+  json.flush();
+  server->sendContent("");
+}
+
+void CrossPointWebServer::handleBookmarkList() const {
+  const std::string path = server->arg("path").c_str();
+  const std::string type = server->arg("type").c_str();
+  BookmarkStore store;
+  if (!loadStoredBookmarks(store, path, type)) {
+    LOG_ERR("WEB", "Cannot load bookmarks: %s", path.c_str());
+    server->send(500, "text/plain", "Could not load this book's bookmarks");
+    return;
+  }
+
+  server->setContentLength(CONTENT_LENGTH_UNKNOWN);
+  server->send(200, "application/json", "");
+  WebJsonWriter json(*server);
+  const auto& bookmarks = store.getBookmarks();
+  // Same order as View Bookmarks on the reader.
+  const uint8_t sort = store.sortOrder(SETTINGS.bookmarkSortOrder);
+  json.append("{\"sort\":");
+  json.appendUnsigned(sort);
+  json.append(",\"bookmarks\":[");
+  const auto order = bookmarksort::makeRowOrder(bookmarks, static_cast<bookmarksort::Sort>(sort));
+  for (size_t row = 0; row < bookmarks.size(); ++row) {
+    const size_t i = order ? order[row] : row;
+    const Bookmark& bookmark = bookmarks[i];
+    if (row > 0) json.append(",");
+    json.append("{\"index\":");
+    json.appendUnsigned(i);
+    json.append(",\"spine\":");
+    json.appendUnsigned(bookmark.spineIndex);
+    json.append(",\"position\":");
+    json.appendUnsigned(bookmarkPosition(bookmark));
+    json.append(",\"paragraph\":");
+    json.appendUnsigned(bookmark.paragraphIndex);
+    json.append(",\"chapter\":");
+    json.appendJsonString(bookmark.chapterTitle);
+    json.append(",\"text\":");
+    json.appendJsonString(bookmark.snippet);
+    json.append((bookmark.timestamp & BOOKMARK_FLAG_RENAMED) ? ",\"renamed\":true}" : ",\"renamed\":false}");
+    json.flush();
+    yield();
+  }
+  json.append("]}");
+  json.flush();
+  server->sendContent("");
+}
+
+void CrossPointWebServer::handleBookmarkRename() {
+  JsonDocument doc;
+  BookmarkStore store;
+  size_t index = 0;
+  if (!openBookmarkRow(*server, doc, store, index)) return;
+
+  std::string name = doc["name"] | std::string("");
+  for (char& c : name)
+    if (static_cast<unsigned char>(c) < 32) c = ' ';
+  if (name.find_first_not_of(' ') == std::string::npos || name.size() >= BOOKMARK_SNIPPET_MAX) {
+    server->send(400, "text/plain", "The name is empty or too long");
+    return;
+  }
+  if (!store.renameBookmark(index, name.c_str())) {
+    LOG_ERR("WEB", "Cannot save bookmark name");
+    server->send(500, "text/plain", "Could not save the name");
+    return;
+  }
+  server->send(200, "text/plain", "OK");
+}
+
+void CrossPointWebServer::handleBookmarkMove() {
+  JsonDocument doc;
+  BookmarkStore store;
+  size_t index = 0;
+  if (!openBookmarkRow(*server, doc, store, index)) return;
+
+  // Rows only match record order while the saved sort is Custom.
+  const size_t to = doc["to"] | SIZE_MAX;
+  if (store.sortOrder(SETTINGS.bookmarkSortOrder) != static_cast<uint8_t>(bookmarksort::Sort::Custom) ||
+      to >= store.getBookmarks().size()) {
+    server->send(409, "text/plain", "The bookmarks changed. Reload the page.");
+    return;
+  }
+  if (!store.moveBookmark(index, to) || !store.flushSyncChanges()) {
+    LOG_ERR("WEB", "Cannot save bookmark move");
+    server->send(500, "text/plain", "Could not save the new order");
+    return;
+  }
+  server->send(200, "text/plain", "OK");
+}
+
+void CrossPointWebServer::handleBookmarkDelete() {
+  JsonDocument doc;
+  BookmarkStore store;
+  size_t index = 0;
+  if (!openBookmarkRow(*server, doc, store, index)) return;
+
+  if (!store.removeBookmarkAt(index) || !store.flushSyncChanges()) {
+    LOG_ERR("WEB", "Cannot delete bookmark");
+    server->send(500, "text/plain", "Could not delete the bookmark");
+    return;
+  }
+  server->send(200, "text/plain", "OK");
+}
+
+void CrossPointWebServer::handleBookmarkSortSet() {
+  JsonDocument doc;
+  if (!server->hasArg("plain") || deserializeJson(doc, server->arg("plain"))) {
+    server->send(400, "text/plain", "Invalid JSON");
+    return;
+  }
+  const int sort = doc["sort"] | -1;
+  if (sort < 0 || sort > static_cast<int>(bookmarksort::Sort::ZToA)) {
+    server->send(400, "text/plain", "Unknown sort");
+    return;
+  }
+  BookmarkStore store;
+  if (!loadStoredBookmarks(store, doc["path"] | std::string(""), doc["type"] | std::string("")) ||
+      !store.setSortOrder(static_cast<uint8_t>(sort))) {
+    LOG_ERR("WEB", "Cannot save bookmark sort");
+    server->send(500, "text/plain", "Could not save the sort");
+    return;
+  }
+  server->send(200, "text/plain", "OK");
+}
+
+// One file from inside a bookmarked EPUB, for the page preview. The browser
+// picks out the page, so the reader never downloads or lays out the whole book.
+void CrossPointWebServer::handleBookmarkEntry() const {
+  const String path = normalizeWebPath(server->arg("path"));
+  const std::string name = server->arg("name").c_str();
+  if (name.empty() || !isEpubFile(path) || isProtectedPath(path) || !Storage.exists(path.c_str())) {
+    server->send(404, "text/plain", "Not found");
+    return;
+  }
+  const std::string bookPath = path.c_str();  // must outlive zip, which only refers to it
+  ZipFile zip(bookPath);
+  ZipFile::FileStatSlim member = {};
+  if (!zip.open() || !zip.findFirstOpenMember(name.c_str(), member) || member.uncompressedSize == 0) {
+    server->send(404, "text/plain", "Not found");
+    return;
+  }
+  constexpr uint16_t METHOD_STORED = 0;
+  constexpr uint16_t METHOD_DEFLATED = 8;
+  if (member.method != METHOD_STORED && member.method != METHOD_DEFLATED) {
+    server->send(415, "text/plain", "Unsupported compression");
+    return;
+  }
+
+  // The file is sent still packed and the browser unpacks it. Unpacking here
+  // needs a 32 KB window in one piece, which File Transfer may not have to spare.
+  server->sendHeader("X-Zip-Method", member.method == METHOD_DEFLATED ? "deflate" : "store");
+  member.method = METHOD_STORED;  // copy the bytes as they are
+  member.uncompressedSize = member.compressedSize;
+
+  // Always a plain download: nothing from inside a book may run as a page here.
+  server->sendHeader("X-Content-Type-Options", "nosniff");
+  server->sendHeader("Content-Disposition", "attachment");
+  server->setContentLength(member.compressedSize);
+  server->send(200, "application/octet-stream", "");
+  NetworkClient client = server->client();
+  BookEntryOutput output(client);
+  // A failure leaves the body short of Content-Length, which the page reports.
+  if (!zip.readOpenMemberToStream(name.c_str(), member, output, 1024)) {
+    LOG_ERR("WEB", "Cannot read %s from %s", name.c_str(), path.c_str());
+    client.stop();
+  }
+}
 
 void CrossPointWebServer::handleGetOpdsServers() const {
   const auto& servers = OPDS_STORE.getServers();

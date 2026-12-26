@@ -11,6 +11,14 @@
 // This size is part of the on-disk format — do not change without incrementing the file version.
 inline constexpr size_t BOOKMARK_CHAPTER_TITLE_MAX = 48;
 inline constexpr size_t BOOKMARK_SNIPPET_MAX = 64;
+// Bit in Bookmark::timestamp (otherwise always 0): snippet holds a name the
+// reader typed, so sync must not replace it with the server's page text.
+inline constexpr uint32_t BOOKMARK_FLAG_RENAMED = 1UL << 31;
+// Three more spare bits of timestamp: the book's sort order plus one, 0 if none
+// was chosen. Kept in every record, so it follows the file through book moves and
+// renames, and older firmware carries it along untouched.
+inline constexpr uint32_t BOOKMARK_SORT_SHIFT = 24;
+inline constexpr uint32_t BOOKMARK_SORT_MASK = 7UL << BOOKMARK_SORT_SHIFT;
 
 struct Bookmark {
   uint16_t spineIndex;
@@ -102,6 +110,9 @@ class BookmarkStore {
 
   struct RenameMigration {
     std::string sourceCurrentPath;
+    std::string sourceSyncPath;
+    std::string destinationSyncPath;
+    bool syncGuardStaged = false;
     std::string sourceLegacyPath;
     std::string destinationCurrentPath;
     std::string destinationLegacyPath;
@@ -124,8 +135,25 @@ class BookmarkStore {
                         uint16_t paragraphIndex = UINT16_MAX, const char* snippet = nullptr);
   void removeBookmarkForPage(uint16_t spineIndex, float pageProgress, int pageCount);
   bool removeBookmarkAt(size_t index);
+  // Stores a typed name in place of the page text and saves.
+  bool renameBookmark(size_t index, const char* name);
+  // Moves one record to another position. In memory only until saveToFile(), so
+  // a move can be carried step by step, or undone, without SD writes.
+  bool moveBookmark(size_t from, size_t to);
+  // The sort chosen for the loaded book, or fallback if it has none.
+  uint8_t sortOrder(uint8_t fallback) const;
+  // Remembers a sort for this book and saves. False with no bookmarks to hold it.
+  bool setSortOrder(uint8_t sort);
   bool hasBookmarkForPage(uint16_t spineIndex, float pageProgress, int pageCount);
   const BookmarkRecords& getBookmarks() const { return bookmarks; }
+
+  // Foreground sync uses a separate instance, outside the reader lifetime.
+  bool applySyncedBookmark(const Bookmark& bookmark);
+  void updateSyncedSnippet(size_t index, const char* snippet);
+  bool flushSyncChanges();
+  bool hasDurableSyncSnapshot() const;
+  static std::string syncStatePath(const std::string& filePath);
+  static bool syncBlockedByMove(const std::string& filePath);
 
   // Flush to disk if dirty. Called automatically by add/remove; also call from reader onExit().
   void saveToFile();
@@ -155,6 +183,12 @@ class BookmarkStore {
   static bool commitRenameMigration(RenameMigration& migration);
   static bool rollbackRenameMigration(RenameMigration& migration);
 
+  // Visits each stored bookmark file's header without collecting a list, for
+  // callers that stream. Return false to stop. Missing books are skipped; a
+  // book with an old and a new file can be visited twice.
+  using BookVisitor = bool (*)(void* context, const BookmarkedBookEntry& book);
+  static bool forEachBookmarkedBook(BookVisitor visit, void* context);
+
   // Scan /.crosspoint/bookmarks/ and populate `out` with one entry per book that has bookmarks.
   // Reads only the file header (does not load full bookmark records).
   // Caller should reserve `out` before calling.
@@ -172,6 +206,7 @@ class BookmarkStore {
   // Never allow an incomplete/failed load to overwrite the source file.
   bool writable = false;
 
+  uint32_t sortBits() const;
   bool readFromFile();
   bool readFromFile(const std::string& path, BookmarkRecords& out, bool& needsRewrite) const;
   bool writeToFile() const;
