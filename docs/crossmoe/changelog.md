@@ -69,7 +69,7 @@ The new page at `crosspoint.local/bookmarks` can rename, move, sort and delete, 
 - New: **type your own search** in Search Book, as well as picking a word on the page.
 - New: Dark Mode, Refresh Frequency and Sunlight Fading Fix on the reader menu.
 - New: your button setup is kept across a visit to regular CrossInk.
-- Pictures are black and white by default. Gray is still there under Images.
+- Pictures are black and white by default. For gray, set Images to Display.
 - Quicker first-time preparation of custom sleep pictures.
 - Fixed: a bookmark on the last page of a chapter, such as a map, opening one page early.
 - Fixed: the boot logo or a sleep wallpaper showing through Home after a restart or wake (X3).

@@ -18,7 +18,7 @@ CrossMoe moves to CrossInk 2.1.0.
 
 - CrossMoe is now based on CrossInk 2.1.0. Sync on Sleep is CrossInk's final version of it.
 - What's New on the reader (Settings > System > Release Notes) lists CrossMoe's 1.3.0 changes, and shows once after updating.
-- Images now defaults to Display (B&W), and settings and books saved with gray pictures switch to it once. Display (gray) is still there if you pick it. In Display (B&W), page turns and menus over pictures no longer blink; faint traces can show until the next Refresh Frequency cleanup. Picture zoom is black and white either way (X3).
+- Images now defaults to Display (B&W), and settings and books saved with gray pictures switch to it once. For gray, set Images to Display. In Display (B&W), page turns and menus over pictures no longer blink; faint traces can show until the next Refresh Frequency cleanup. Picture zoom is black and white either way (X3).
 - Holding Select on a bookmark opens the options above. It used to go straight to deleting it.
 - Lyra Carousel with Swap Side and Front Buttons on: Home no longer highlights a menu icon on its own, either at startup or when you come back from another screen. An icon is highlighted only once you press front Left or Right, and Select does nothing until then.
 - The boot screen and the built-in sleep screen show the CrossMoe logo and name. Custom boot and sleep images, if you use them, still replace these.
