@@ -1087,7 +1087,7 @@ inline std::vector<SettingInfo> buildControlsSideButtonSettingsList(const std::v
 
 inline std::vector<SettingInfo> buildGroupedDisplaySettingsList(const std::vector<SettingInfo>& allSettings) {
   std::vector<SettingInfo> displaySettings;
-  displaySettings.reserve(10 + (SETTINGS.slideSwitchControlsDarkMode() ? 0 : SETTINGS.darkModeScheduleEnabled ? 3 : 1));
+  displaySettings.reserve(11 + (SETTINGS.slideSwitchControlsDarkMode() ? 0 : SETTINGS.darkModeScheduleEnabled ? 3 : 1));
 
   auto addDisplaySetting = [&](StrId nameId) {
     const auto it = std::find_if(allSettings.begin(), allSettings.end(),
@@ -1113,6 +1113,7 @@ inline std::vector<SettingInfo> buildGroupedDisplaySettingsList(const std::vecto
     }
   }
   addDisplaySetting(StrId::STR_UI_THEME);
+  addDisplaySetting(StrId::STR_LOAN_DUE_ON_COVERS);
   // Button-only option: touch devices navigate the carousel by tapping and swiping.
   if (SETTINGS.uiTheme == CrossPointSettings::UI_THEME::LYRA_CAROUSEL && !gpio.hasTouch()) {
     addDisplaySetting(StrId::STR_CAROUSEL_SWAP_BUTTONS);

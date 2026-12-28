@@ -1378,6 +1378,7 @@ const std::string& Epub::getCachePath() const { return cachePath; }
 const std::string& Epub::getPath() const { return filepath; }
 
 const std::string& Epub::getTitle() const {
+  if (!shownTitle.empty()) return shownTitle;
   static std::string blank;
   if (!bookMetadataCache || !bookMetadataCache->isLoaded()) {
     return blank;
@@ -1387,6 +1388,7 @@ const std::string& Epub::getTitle() const {
 }
 
 const std::string& Epub::getAuthor() const {
+  if (!shownAuthor.empty()) return shownAuthor;
   static std::string blank;
   if (!bookMetadataCache || !bookMetadataCache->isLoaded()) {
     return blank;

@@ -22,6 +22,9 @@ bool handleBookAction(Activity& owner, GfxRenderer& renderer, MappedInputManager
 void promptRenameFile(Activity& owner, GfxRenderer& renderer, MappedInputManager& mappedInput,
                       const std::string& fullPath, std::function<void(const std::string&)> onRenamed);
 bool deleteFile(const std::string& fullPath);
+// Removes an expired loan: book, key and rights files, cache and recents entry.
+// Bookmarks and highlights stay, so borrowing the book again brings them back.
+bool deleteExpiredLoan(const std::string& fullPath);
 
 std::vector<FileBrowserActionActivity::MenuItem> buildBookActionItems(const std::string& fullPath,
                                                                       bool includeRemoveFromRecents);

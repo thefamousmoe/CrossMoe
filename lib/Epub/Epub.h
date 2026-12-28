@@ -30,6 +30,8 @@ class Epub {
   bool loadSyncMetadata(SyncMetadata& metadata);
 
  private:
+  std::string shownTitle;
+  std::string shownAuthor;
   const EpubCancellation* cancellation = nullptr;
   bool cancelled() const { return cancellation && cancellation->isCancellationRequested(); }
   mutable std::unique_ptr<freeink::content::ContentDecryptor> decryptor;
@@ -173,6 +175,11 @@ class Epub {
   void setupCacheDir() const;
   const std::string& getCachePath() const;
   const std::string& getPath() const;
+  // The owner's Library corrections; an empty one keeps the book's own.
+  void setShownDetails(std::string title, std::string author) {
+    shownTitle = std::move(title);
+    shownAuthor = std::move(author);
+  }
   const std::string& getTitle() const;
   const std::string& getAuthor() const;
   const std::string& getLanguage() const;

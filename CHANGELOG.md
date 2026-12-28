@@ -1,5 +1,49 @@
 For a shorter version with pictures, see [docs/crossmoe/changelog.md](docs/crossmoe/changelog.md).
 
+## [CrossMoe 1.4.0-rc.1] - 2026-12-28
+
+### Added
+
+- Edit Details: press Select on a Library book and choose Edit to fix its title, author, series or genre, or note who you borrowed it from. The book file is not changed.
+- Library page on the web portal (`crosspoint.local/library`) with search, filter, sort, due dates, editing and deleting.
+- Filter in the Library menu: by author, genre, borrowed or expired.
+- Sort the Library by due date.
+- Due Date on Covers switch under Settings > Display.
+- Select several books and change a field on all of them at once: Library > Menu > Select Books on the reader, or the checkboxes on the web Library page.
+- Web Library: the filter and sort lists are labelled and stay on one line, and pressing Edit again closes it.
+- Filters can be combined (for example genre and file type), and File Type is a new filter, on the reader and the web page.
+- Web Library: an arrow button next to Sort switches between ascending and descending.
+- Titles and authors you edit now show inside the book too, including its menu and status bar.
+- "Loading picture..." shows while a page's picture is being prepared, so the reader no longer looks stuck.
+- A picture copy that fails to load is thrown away, so it is made again the next time the book is opened.
+- Library > Menu > Settings > Search/Menu on Side Buttons puts Up and Down on the front buttons and Search and Menu on the side buttons.
+- File Transfer web page: Update Firmware sends a .bin to the reader and installs it after you confirm on the reader. It needs 30% battery or a charger.
+- Web Library: Genre is now a clear dropdown.
+- Editing a genre offers a list of common ones, plus your own new ones, on the reader and the web page.
+- Borrowed From is hidden on the reader unless you turn it on under Fields on the web Library page.
+- On the web Library page, Fields lets you add your own fields, remove them, and hide fields from the reader.
+- Borrowed books show their due date on the Home screen, on the cover, in every Home theme. After the loan ends it says "Expired".
+- Borrowed books show their due date in the Library too: on each row in list view and on the cover in grid view. An expired one says "Expired", and picking it offers one choice, "Remove from device".
+- The reader menu shows the due date and the days left.
+- Loan Due is a new choice for Home's top status bar. It follows the highlighted book and stays blank for books you own.
+- Opening an expired loan offers "Remove from device". Choosing it removes the book, its loan files and its cache; bookmarks and highlights are kept. It does not return the loan early: do that in the Libby app.
+
+### Fixed
+
+- Deleting a borrowed book on the reader no longer leaves its two loan files behind on the SD card.
+
+### Changed
+
+- Library buttons now read Home, Select, Search, Menu. Search has its own button, and Sort moved into Menu.
+- Pressing Select on a book in the Library now asks Read, Edit or Delete. An expired loan shows only "Remove from device".
+- The Library's "Sort By" is now just "Sort". Its list starts on the first sort choice, and the direction reads Ascending or Descending.
+- Edit Details is now its own screen, and long values wrap onto more lines.
+- Picture zoom: up and down now move the view the same distance as left and right, instead of a longer jump.
+- Code style tidy-up so the checks on GitHub pass. Nothing changes on the reader.
+
+### Fixed
+- On the web file page, moving several selected files now moves all of them, with a Move Selected button, and a book keeps its license file.
+
 ## [CrossMoe 1.3.0] - 2026-12-26
 
 CrossMoe moves to CrossInk 2.1.0.

@@ -25,6 +25,10 @@ class Xtc {
   std::unique_ptr<xtc::XtcParser> parser;
   bool loaded;
 
+ private:
+  std::string shownTitle;
+  std::string shownAuthor;
+
  public:
   explicit Xtc(std::string filepath, const std::string& cacheDir) : filepath(std::move(filepath)), loaded(false) {
     // Create cache key based on filepath (same as Epub)
@@ -54,6 +58,11 @@ class Xtc {
   const std::string& getPath() const { return filepath; }
 
   // Metadata
+  // The owner's Library corrections; an empty one keeps the book's own.
+  void setShownDetails(std::string title, std::string author) {
+    shownTitle = std::move(title);
+    shownAuthor = std::move(author);
+  }
   std::string getTitle() const;
   std::string getAuthor() const;
   bool hasChapters() const;

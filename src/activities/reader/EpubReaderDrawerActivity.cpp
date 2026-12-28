@@ -513,9 +513,8 @@ EpubReaderDrawerActivity::EpubReaderDrawerActivity(
 void EpubReaderDrawerActivity::refreshRootRows() {
   const ReaderDrawerCatalog catalog = makeReaderDrawerCatalog(
       {hasFootnotes, hasDictionary, hasBookmarks, hasClippings, showReadingPaceReset, stablePageCount > 0,
-       !mappedInput.hasTouchHardware(), globalStatsEnabled, bookStatsEnabled,
-       halTiltSensor.isAvailable(), hasBookReaderOverrides,
-       !mappedInput.hasTouchHardware() && CrossPointSettings::fadingFixSupported()});
+       !mappedInput.hasTouchHardware(), globalStatsEnabled, bookStatsEnabled, halTiltSensor.isAvailable(),
+       hasBookReaderOverrides, !mappedInput.hasTouchHardware() && CrossPointSettings::fadingFixSupported()});
   for (size_t tab = 0; tab < rootRows.size(); ++tab) {
     rootRows[tab].reserve(catalog[tab].count);
     rootRows[tab].assign(catalog[tab].items.begin(), catalog[tab].items.begin() + catalog[tab].count);

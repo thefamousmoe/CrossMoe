@@ -51,6 +51,8 @@ void forEachBaseSetting(SettingVisitor visitor, void* context) {
                               CrossPointSettings::UI_THEME::DASHBOARD, CrossPointSettings::UI_THEME::LYRA,
                               CrossPointSettings::UI_THEME::LYRA_3_COVERS, CrossPointSettings::UI_THEME::LYRA_CAROUSEL,
                               CrossPointSettings::UI_THEME::ROUNDEDRAFF, CrossPointSettings::UI_THEME::COVER_GRID}));
+  add(SettingInfo::Toggle(StrId::STR_LOAN_DUE_ON_COVERS, &CrossPointSettings::loanDueOnCovers, "loanDueOnCovers",
+                          StrId::STR_CAT_DISPLAY));
   add(SettingInfo::Toggle(StrId::STR_SWAP_LIBRARY_FILE_BROWSER, &CrossPointSettings::swapLibraryFileBrowser,
                           "swapLibraryFileBrowser", StrId::STR_CAT_DISPLAY));
   add(SettingInfo::Toggle(StrId::STR_CAROUSEL_SWAP_BUTTONS, &CrossPointSettings::carouselSwapButtons,

@@ -40,6 +40,7 @@ PAGES = {
     "files":    ("FilesPageHtml",    "Files - CrossMoe",             "files",    '<script src="/js/jszip.min.js"></script>' + PLUGIN_HOST_SCRIPT),
     "settings": ("SettingsPageHtml", "Settings - CrossMoe Reader",   "settings", PLUGIN_HOST_SCRIPT),
     "fonts":    ("FontsPageHtml",    "Fonts - CrossMoe",             "fonts",    ""),
+    "library":  ("LibraryPageHtml",  "Library - CrossMoe",           "library",  ""),
     "bookmarks": ("BookmarksPageHtml", "Bookmarks - CrossMoe",         "bookmarks", ""),
 }
 
@@ -145,7 +146,7 @@ for slug, (ident, title, active, head_extra) in PAGES.items():
         "title": title, "v": v, "head_extra": head_extra,
         "styles": page_css, "body": page_html, "script": script,
         "cls_home": "", "cls_files": "", "cls_settings": "", "cls_fonts": "", "cls_plugins": "",
-        "cls_bookmarks": "",
+        "cls_bookmarks": "", "cls_library": "",
     }
     values[f"cls_{active}"] = ' class="active"'
     # The job runner only needs the shared host script. Avoid a concurrent

@@ -4,6 +4,24 @@ CrossMoe is a fork of [CrossInk](https://github.com/uxjulia/CrossInk), which bui
 
 *The X3 screens here are illustrations drawn from the firmware's layout, fonts and logo, not photos. The web pictures are the real web page filled with made-up books and bookmarks.*
 
+## New in 1.4.0-rc.1 (release candidate)
+
+**Borrowed books**
+- The due date shows on Home, in the Library and in the reader menu.
+- An expired loan can be removed from the reader in one step. This does not return it early: do that in the Libby app.
+
+**Library**
+- Edit a book's title, author, series and genre, or add your own fields. The book file is not changed.
+- Filter by author, genre, file type or loan, sort by due date, and change several books at once.
+- Search and Menu can move to the side buttons, so the front buttons go up and down.
+
+**On the web**
+- A new Library page at `crosspoint.local/library`.
+
+<img src="images/web-library.png" width="600" alt="The web Library page with made-up books">
+
+- **Update Firmware** on the File Manager page sends a `.bin` to the reader, which asks you to confirm before installing it.
+
 ## What CrossMoe adds to CrossInk
 
 **Reading**

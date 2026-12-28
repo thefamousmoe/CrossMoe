@@ -52,8 +52,6 @@
 #include "AutoPageTurnInterval.h"
 #include "BookFontSystem.h"
 #include "BookSearchActivity.h"
-#include "activities/home/BookActions.h"
-#include "activities/util/KeyboardEntryActivity.h"
 #include "BookStatsActivity.h"
 #include "BookStatsTracking.h"
 #include "ClipSelectionActivity.h"
@@ -96,12 +94,14 @@
 #include "SearchText.h"
 #include "SilentRestart.h"
 #include "WordRef.h"
+#include "activities/home/BookActions.h"
 #include "activities/home/RecentBookProgress.h"
 #include "activities/reader/ControlsOptionsActivity.h"
 #include "activities/settings/HyphenationManagerActivity.h"
 #include "activities/settings/StatusBarSettingsActivity.h"
 #include "activities/util/ConfirmationActivity.h"
 #include "activities/util/IntervalSelectionActivity.h"
+#include "activities/util/KeyboardEntryActivity.h"
 #include "clippings/ClippingHighlightGeometry.h"
 #include "clippings/ClippingMatchTracker.h"
 #include "clippings/ClippingTextMatcher.h"
@@ -116,6 +116,7 @@
 #include "util/BookCacheUtils.h"
 #include "util/BookMoveUtils.h"
 #include "util/Dictionary.h"
+#include "util/LoanInfo.h"
 #include "util/ScreenshotUtil.h"
 
 namespace {
@@ -1719,7 +1720,7 @@ BookReaderSettingsData loadBookReaderSettingsFile(const std::string& cachePath,
                                : version == PRE_PUBLISHER_FONTS_READER_SETTINGS_FILE_VERSION   ? (1U << 21) - 1
                                : version == PRE_TEXT_DARKNESS_READER_SETTINGS_FILE_VERSION     ? (1U << 22) - 1
                                : version == PRE_TWO_TONE_AA_READER_SETTINGS_FILE_VERSION       ? (1U << 23) - 1
-                               : version == PRE_RULED_LINES_READER_SETTINGS_FILE_VERSION ? (1U << 24) - 1
+                               : version == PRE_RULED_LINES_READER_SETTINGS_FILE_VERSION       ? (1U << 24) - 1
                                                                                          : ALL_READER_SETTING_OVERRIDES;
     ok = readU32(file, overrideMask) && (overrideMask & ~validMask) == 0;
     if (version == PRE_IMAGE_GRAYSCALE_READER_SETTINGS_FILE_VERSION) {
@@ -3250,6 +3251,9 @@ void EpubReaderActivity::openReaderMenu() {
     data.wordHoldAction = action;
     return saveBookReaderSettingsFile(cachePath, data);
   });
+  if (char loan[64]; loaninfo::label(epub->getPath(), loan, sizeof(loan), /*daysLeft=*/true)) {
+    chapterTitle = chapterTitle.empty() ? std::string(loan) : std::string(loan) + " - " + chapterTitle;
+  }
   menuActivity->setChapterTitle(std::move(chapterTitle));
   menuActivity->setTimeLeft(timeLeft);
 #if CROSSINK_SCALABLE_FONTS
@@ -9792,9 +9796,9 @@ bool EpubReaderActivity::renderContents(std::unique_ptr<Page> page, const int fo
 #else
   constexpr bool monochromePictures = false;
 #endif
-  // The placeholder preview is itself a black-and-white paint, so skip it for
-  // both of those.
-  if (updatePanel && pageHasImagesNeedingDecode && !directPicturePage && !monochromePictures) {
+  // A picture not decoded yet takes many seconds, so always say so first, even
+  // on the paths that otherwise avoid a black-and-white paint.
+  if (updatePanel && pageHasImagesNeedingDecode) {
     drawTextAndRules(needsTextGrayscale);
     page->renderImagesWithPlaceholders(renderer, fontId, orientedMarginLeft, orientedMarginTop, foregroundBlack,
                                        /*renderCachedImages=*/true, SETTINGS.imageGrayscale);
@@ -9803,7 +9807,7 @@ bool EpubReaderActivity::renderContents(std::unique_ptr<Page> page, const int fo
 #if defined(FREEINK_DEVICE_X4PRO) && FREEINK_DEVICE_X4PRO && !defined(SIMULATOR)
     darkImageFrame.setPhysical(true);
 #endif
-    renderer.displayBuffer(HalDisplay::FAST_REFRESH);
+    GUI.drawPopup(renderer, tr(STR_LOADING_PICTURE));  // shows the placeholders too
 #if defined(FREEINK_DEVICE_X4PRO) && FREEINK_DEVICE_X4PRO && !defined(SIMULATOR)
     darkImageFrame.setPhysical(false);
 #endif

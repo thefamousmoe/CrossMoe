@@ -336,7 +336,9 @@ let allSettings = [];
   function renderStatusBar(position) {
     const bar = statusBars[position];
     const labels = statusBars.labels;
-    const itemOptions = statusBars.options.map(function(option) {
+    const itemOptions = statusBars.options.filter(function(option) {
+      return option.value !== 14; // Loan Due is for the Home bar only.
+    }).map(function(option) {
       return { value: option.value, label: option.label,
         disabled: (option.value === 1 || option.value === 10) && !statusBars.clockAvailable };
     });
@@ -370,7 +372,7 @@ let allSettings = [];
 
   function renderDisplayStatusBar() {
     const choices = statusBars.options.filter(function(option) {
-      return [0, 1, 2, 10].includes(option.value);
+      return [0, 1, 2, 10, 14].includes(option.value);
     }).map(function(option) {
       return { value: option.value, label: option.label,
         disabled: (option.value === 1 || option.value === 10) && !statusBars.clockAvailable };
@@ -414,7 +416,7 @@ let allSettings = [];
     const battery = ['\u25AD 85%', '\u25AD', '85%'][bar.battery] || '85%';
     const examples = ['', '10:30', battery, '2h 15m', '12m', '4/12', '27',
       (64.12).toFixed(bar.percentageFormat) + '%', 'Book title', 'Chapter title', statusBars.datePreview,
-      (35.25).toFixed(bar.percentageFormat) + '%', statusBars.wpmPreview, statusBars.bookWpmPreview];
+      (35.25).toFixed(bar.percentageFormat) + '%', statusBars.wpmPreview, statusBars.bookWpmPreview, 'Due Jan 4'];
     const slot = function(index) { return escapeHtml(examples[bar.slots[index]] || ''); };
     const progressValue = bar.progressBar === 0 ? 64 : 35;
     const progress = bar.progressBar === 2 ? '' : '<div class="status-bar-preview-progress" style="height:' +

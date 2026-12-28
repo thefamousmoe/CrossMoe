@@ -45,6 +45,7 @@
 #include "components/themes/lyra/LyraCarouselTheme.h"
 #include "components/themes/minimal/MinimalTheme.h"
 #include "fontIds.h"
+#include "util/LoanInfo.h"
 
 namespace {
 constexpr uint32_t CAROUSEL_CACHE_MAGIC = 0x43434152;  // "CCAR"
@@ -801,6 +802,7 @@ void HomeActivity::loadRecentCovers(int coverHeight) {
 }
 
 void HomeActivity::onEnter() {
+  loaninfo::reset();  // A loan may have been renewed or a book moved since.
   {
     RenderLock lock(*this);
     filenameFontSystem.refreshIfLoaded(renderer);
@@ -1077,6 +1079,7 @@ void HomeActivity::onExit() {
   Activity::onExit();
 
   coverGridUi.reset();
+  loaninfo::setStatusBarBook({});
   carouselMenuTouchDownIndex = -1;
   freeCoverBuffer();
   gCarouselCache.invalidate();
@@ -2206,6 +2209,12 @@ bool HomeActivity::handleShortcutAction(const CrossPointSettings::SHORT_PWRBTN a
 void HomeActivity::render(RenderLock&&) {
   if (quickActionsPopup.processRender(renderer, mappedInput)) {
     return;
+  }
+  // The top status bar's Loan Due follows the highlighted book.
+  {
+    const int bookCount = static_cast<int>(recentBooks.size());
+    const int index = selectorIndex >= 0 && selectorIndex < bookCount ? selectorIndex : lastCarouselBookIndex;
+    loaninfo::setStatusBarBook(index >= 0 && index < bookCount ? recentBooks[index].path : std::string());
   }
 
   invalidatePolarityMismatchedCaches();

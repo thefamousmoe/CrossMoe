@@ -1,5 +1,6 @@
 #pragma once
 
+#include <BookOverrides.h>
 #include <FreeInkApp.h>
 #include <FreeInkUIGfxRenderer.h>
 #include <LibraryBuilder.h>
@@ -52,7 +53,16 @@ class LibraryActivity final : public Activity {
 #endif
 
  private:
-  enum class Sort : uint8_t { DateAdded, Title, AuthorLast, AuthorFirst, RecentlyRead, Series, Genre };
+  enum class Sort : uint8_t { DateAdded, Title, AuthorLast, AuthorFirst, RecentlyRead, Series, Genre, DueDate };
+  enum class Loan : uint8_t { Any, Borrowed, Expired };
+  // The Menu's filters; a book must pass every one that is set.
+  struct Filters {
+    std::string author;
+    std::string genre;
+    uint8_t type = 0;  // a library::FileType, or 0 for any
+    Loan loan = Loan::Any;
+    bool active() const { return !author.empty() || !genre.empty() || type != 0 || loan != Loan::Any; }
+  };
   // Touch header controls precede the book rows; button-only navigation visits books directly.
   static constexpr int CONTROL_COUNT = 5;
   using UiApp = freeink::ui::FreeInkApp<32, 4>;
@@ -102,6 +112,19 @@ class LibraryActivity final : public Activity {
   bool pendingCacheDeletedFeedback = false;
   unsigned long cacheDeletedFeedbackShowTime = 0;
   std::string query;
+  // Picked from the Menu; not remembered between visits.
+  Filters filters;
+  // Due Date sort: borrowed books lead, soonest first, and the rest follow by
+  // title through the filter bitmap below.
+  static constexpr int MAX_LOAN_ROWS = 48;
+  uint16_t loanOrdinals[MAX_LOAN_ROWS]{};
+  uint16_t loanRows = 0;
+  // Select Books mode: changing one field on several at once.
+  static constexpr size_t MAX_MARKED = 50;
+  bool selecting = false;
+  std::vector<std::string> marked;
+  // Which details the rows show; read on entering.
+  library::FieldConfig fieldConfig;
   // Searches and filters keep one bit per indexed book plus a running count per
   // 256-book block: about 4 KiB at the format ceiling, where a u16 per match
   // would need 64 KiB of contiguous C3 heap. Bits are positions in filterOrder.
@@ -156,6 +179,22 @@ class LibraryActivity final : public Activity {
   uint16_t dateGroupForRow(int row);
   bool metadataGroupForRow(int row, std::string& out);
   bool hasActiveFilter() const;
+  // Rows come from the filter bitmap instead of straight from an index order.
+  bool usesFilterRows() const { return hasActiveFilter() || sort == Sort::DueDate; }
+  void openFilterMenu();
+  void openAuthorOrGenre(bool author);
+  void openTypeFilter();
+  void filtersChanged();
+  std::string filterSummary() const;
+  void openEditDetails(int row);
+  void startSelecting();
+  void stopSelecting();
+  bool isMarked(const std::string& path) const;
+  void toggleMarked(int row);
+  void openSelectionMenu();
+  void openBulkGenre();
+  void typeBulkValue(const std::string& label, std::string library::BookOverride::* member, const std::string& custom);
+  void applyBulk(std::string library::BookOverride::* member, const std::string& custom, const std::string& value);
   void latchInput();
   void queueInput(LibraryInputBuffer::Type type, int x = -1, int y = -1);
   void handleInput(const LibraryInputBuffer::Event& input);
@@ -171,6 +210,8 @@ class LibraryActivity final : public Activity {
   void resetViewport();
   void reloadAfterBookAction();
   void openBook(int row);
+  void openReadOrDelete(int row);
+  void promptDeleteExpiredLoan(const RecentBook& book);
   void openSortPicker(int selectedIndex = -1);
   void openMenu();
   void refreshLibrary();

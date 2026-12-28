@@ -21,7 +21,13 @@ void SdFirmwareUpdateActivity::onEnter() {
   // Build-identity marker — confirms which firmware build owns the SD update flow.
   LOG_INF("FW", "SdFirmwareUpdateActivity build=%s %s recovery=%d", __DATE__, __TIME__, recoveryMode ? 1 : 0);
   state = State::PICKING;
-  launchPicker();
+  if (!presetPath) launchPicker();
+  requestUpdate();
+}
+
+void SdFirmwareUpdateActivity::onExit() {
+  if (presetPath) Storage.remove(presetPath);
+  Activity::onExit();
 }
 
 void SdFirmwareUpdateActivity::launchPicker() {
@@ -229,11 +235,17 @@ void SdFirmwareUpdateActivity::performUpdate() {
     state = State::SUCCESS;
   }
   requestUpdateAndWait();
+  if (presetPath) Storage.remove(presetPath);
   delay(1500);
   ESP.restart();
 }
 
 void SdFirmwareUpdateActivity::loop() {
+  if (presetPath && !presetStarted) {
+    presetStarted = true;
+    onPickerResult(ActivityResult{FilePathResult{presetPath}});
+    return;
+  }
   if (state == State::FAILED) {
     int x = 0;
     int y = 0;

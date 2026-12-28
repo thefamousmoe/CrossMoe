@@ -1,8 +1,10 @@
 #include "ReaderActivity.h"
 
+#include <BookOverrides.h>
 #include <FsHelpers.h>
 #include <HalStorage.h>
 #include <I18n.h>
+#include <Logging.h>
 #include <Memory.h>
 
 #include "CrossPointSettings.h"
@@ -14,6 +16,8 @@
 #include "TxtReaderActivity.h"
 #include "Xtc.h"
 #include "XtcReaderActivity.h"
+#include "activities/home/BookActions.h"
+#include "activities/home/FileBrowserActionActivity.h"
 #include "activities/util/BmpViewerActivity.h"
 #include "activities/util/FullScreenMessageActivity.h"
 #include "components/UITheme.h"
@@ -35,6 +39,15 @@ int ReaderActivity::initialRefreshCountdown() const {
   const int refreshFrequency = SETTINGS.getRefreshFrequency();
   return refreshFrequency > 1 ? refreshFrequency : 2;
 }
+
+namespace {
+// Library corrections show inside the book too.
+template <typename Book>
+void applyBookEdits(Book& book, const std::string& path) {
+  library::BookOverride edit;
+  if (library::loadBookOverride(path, edit)) book.setShownDetails(std::move(edit.title), std::move(edit.author));
+}
+}  // namespace
 
 ReaderActivity::EpubOpenResult ReaderActivity::loadEpub(const std::string& path) {
   EpubOpenResult result;
@@ -84,6 +97,7 @@ ReaderActivity::EpubOpenResult ReaderActivity::loadEpub(const std::string& path)
   // The reader applies its settings on entry; failed opens return to the original UI.
   renderer.setOrientation(previousOrientation);
   if (loaded) {
+    applyBookEdits(*epub, path);
     result.epub = std::move(epub);
     result.failure = Epub::OpenFailure::None;
     return result;
@@ -92,6 +106,27 @@ ReaderActivity::EpubOpenResult ReaderActivity::loadEpub(const std::string& path)
   LOG_ERR("READER", "Failed to load epub");
   result.failure = epub->getLastLoadFailure();
   return result;
+}
+
+bool ReaderActivity::offerExpiredDelete() {
+  const size_t slash = initialBookPath.rfind('/');
+  const std::string name = initialBookPath.substr(slash == std::string::npos ? 0 : slash + 1);
+  // The press that opened the book must not pick the option.
+  std::vector<FileBrowserActionActivity::MenuItem> items{{FileBrowserAction::Delete, StrId::STR_LOAN_REMOVE}};
+  auto menu = makeUniqueNoThrow<FileBrowserActionActivity>(
+      renderer, mappedInput, std::string(tr(STR_LOAN_BADGE_EXPIRED)) + ": " + name, std::move(items),
+      /*ignoreInitialConfirmRelease=*/true);
+  if (!menu) {
+    LOG_ERR("READER", "OOM: expired loan menu");
+    return false;
+  }
+  startActivityForResult(std::move(menu), [this](const ActivityResult& result) {
+    if (!result.isCancelled && !BookActions::deleteExpiredLoan(initialBookPath)) {
+      LOG_ERR("READER", "Could not delete expired loan: %s", initialBookPath.c_str());
+    }
+    onGoBack();
+  });
+  return true;
 }
 
 void ReaderActivity::queueEpubOpenAlert(const Epub::OpenFailure failure) {
@@ -119,6 +154,7 @@ std::unique_ptr<Xtc> ReaderActivity::loadXtc(const std::string& path) {
     return nullptr;
   }
   if (xtc->load()) {
+    applyBookEdits(*xtc, path);
     return xtc;
   }
 
@@ -138,6 +174,7 @@ std::unique_ptr<Txt> ReaderActivity::loadTxt(const std::string& path) {
     return nullptr;
   }
   if (txt->load()) {
+    applyBookEdits(*txt, path);
     return txt;
   }
 
@@ -234,6 +271,7 @@ void ReaderActivity::onEnter() {
 #endif
     auto result = loadEpub(initialBookPath);
     if (!result.epub) {
+      if (result.failure == Epub::OpenFailure::LoanExpired && offerExpiredDelete()) return;
       queueEpubOpenAlert(result.failure);
       onGoBack();
       return;

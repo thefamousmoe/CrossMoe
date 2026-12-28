@@ -16,6 +16,7 @@
 
 #include "RecentBooksStore.h"
 #include "activities/reader/BookReadingStats.h"
+#include "components/LoanBadge.h"
 #include "components/TouchRegistry.h"
 #include "components/UITheme.h"
 #include "components/UiAppHelpers.h"
@@ -537,6 +538,12 @@ void LyraCarouselTheme::drawReadingProgress(const GfxRenderer& renderer, Rect re
   const Rect centerCoverSlotRect = computeCenterCoverSlotRect(renderer, rect, recentBooks);
   const Rect centerCoverRect = shrinkCenterCoverRect(centerCoverSlotRect);
   const int dotsY = centerCoverSlotRect.y + centerCoverSlotRect.height + 8;
+  // Drawn here, not with the artwork, so cached carousel frames never keep a
+  // stale "Due" after a loan expires.
+  const int centerIdx = lastCarouselSelectorIndex.load(std::memory_order_relaxed);
+  if (centerIdx >= 0 && centerIdx < static_cast<int>(recentBooks.size())) {
+    LoanBadge::draw(renderer, centerCoverRect, recentBooks[centerIdx].path);
+  }
   // Minimal-style reading progress footer below the cover.
   constexpr int footerLabelFontId = UI_10_FONT_ID;
   const int footerLabelLineHeight = renderer.getLineHeight(footerLabelFontId);

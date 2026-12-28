@@ -71,6 +71,7 @@ class CrossPointWebServerActivity final : public Activity {
   void startAccessPoint();
   void startWebServer();
   void stopWebServer();
+  void askToInstallFirmware();
   void exitToOrigin();
 
  public:

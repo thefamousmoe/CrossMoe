@@ -10,8 +10,8 @@
 namespace {
 constexpr char KEEP_FILE[] = "/.crosspoint/crossmoe-settings.json";
 
-constexpr const char* OWN_KEYS[] = {"carouselSwapButtons",  "autoRotate",           "autoRotateDelay",
-                                    "autoRotateLastOn",     "stayAwakeWhenPlugged", "bookmarkSortOrder"};
+constexpr const char* OWN_KEYS[] = {"carouselSwapButtons", "autoRotate",           "autoRotateDelay",
+                                    "autoRotateLastOn",    "stayAwakeWhenPlugged", "bookmarkSortOrder"};
 // These two number their actions differently from the other button settings.
 constexpr const char* LONG_MENU_KEYS[] = {"longPressBackAction", "longPressMenuAction"};
 constexpr const char* SHORTCUT_KEYS[] = {

@@ -1,5 +1,6 @@
 #include "LibraryActivity.h"
 
+#include <BookKey.h>
 #include <Arduino.h>
 #include <Bitmap.h>
 #include <DateFormatting.h>
@@ -17,6 +18,7 @@
 #include <Xtc.h>
 
 #include <algorithm>
+#include <iterator>
 #include <cstdio>
 #include <cstdlib>
 #include <functional>
@@ -26,12 +28,14 @@
 #include "activities/home/BookActions.h"
 #include "activities/home/FileBrowserActionActivity.h"
 #include "activities/home/RecentBookProgress.h"
+#include "activities/library/BookEditActivity.h"
 #include "activities/library/LibrarySettingsActivity.h"
 #include "activities/reader/BookReadingStats.h"
 #include "activities/reader/EpubReaderActivity.h"
 #include "activities/util/ConfirmationActivity.h"
 #include "activities/util/KeyboardEntryActivity.h"
 #include "activities/util/OptionSelectionActivity.h"
+#include "components/LoanBadge.h"
 #include "components/TouchHeaderBackButton.h"
 #include "components/UITheme.h"
 #include "components/UiAppHelpers.h"
@@ -39,10 +43,20 @@
 #include "components/icons/listIcons.h"
 #include "sync/BookSyncFile.h"
 #include "sync/SyncPending.h"
+#include "util/BookEdits.h"
+#include "util/LoanInfo.h"
 
 namespace fui = freeink::ui;
 
 namespace {
+// File format names, the same in every language.
+const char* fileTypeName(const uint8_t type) {
+  if (type == library::FileEpub) return "EPUB";
+  if (type == library::FileXtc) return "XTC";
+  if (type == library::FileTxt) return "TXT";
+  return "Markdown";
+}
+
 constexpr fui::ActionId ACTION_ROW = 1;
 constexpr fui::ActionId ACTION_DELETE = 3;
 constexpr fui::ActionId ACTION_CONTROL = 2;
@@ -109,6 +123,8 @@ void LibraryActivity::onEnter() {
   {
     RenderLock lock;
     Activity::onEnter();
+    loaninfo::reset();  // a loan may have been renewed since the last visit
+    library::loadFieldConfig(fieldConfig);
     renderer.setOrientation(GfxRenderer::Orientation::Portrait);
     // The activity can be constructed while a landscape reader is still active.
     // Refresh FreeInkUI's captured screen size and safe area after rotating.
@@ -118,12 +134,12 @@ void LibraryActivity::onEnter() {
     seriesScratch.reserve(128);
     genreScratch.reserve(128);
     subtitleScratch.reserve(448);
-    sort = SETTINGS.librarySortMethod <= static_cast<uint8_t>(Sort::Genre)
+    sort = SETTINGS.librarySortMethod <= static_cast<uint8_t>(Sort::DueDate)
                ? static_cast<Sort>(SETTINGS.librarySortMethod)
                : Sort::RecentlyRead;
     descending = SETTINGS.librarySortDescending != 0;
     if (restoreSyncReturn) {
-      if (resume.tab <= static_cast<uint8_t>(Sort::Genre)) sort = static_cast<Sort>(resume.tab);
+      if (resume.tab <= static_cast<uint8_t>(Sort::DueDate)) sort = static_cast<Sort>(resume.tab);
       descending = resume.pane != 0;
       query = std::move(resume.libraryQuery);
     }
@@ -312,7 +328,14 @@ void LibraryActivity::readRecentBook(const size_t historyRow, RecentBook& book) 
     const auto dot = book.title.find_last_of('.');
     if (dot != std::string::npos && dot != 0) book.title.resize(dot);
   }
-  if (!SETTINGS.libraryUseMetadata) book.author.clear();
+  if (!SETTINGS.libraryUseMetadata) {
+    book.author.clear();
+    library::BookOverride correction;
+    if (library::loadBookOverride(book.path, correction)) {
+      if (!correction.title.empty()) book.title = correction.title;
+      book.author = correction.author;
+    }
+  }
 }
 
 void LibraryActivity::resolveRecents() {
@@ -355,6 +378,8 @@ library::SortOrder LibraryActivity::indexOrder() const {
       return descending ? library::SortOrder::GenreDesc : library::SortOrder::GenreAsc;
     case Sort::DateAdded:
       return descending ? library::SortOrder::RecentDesc : library::SortOrder::RecentAsc;
+    case Sort::DueDate:
+      return library::SortOrder::TitleAsc;
   }
   return library::SortOrder::RecentDesc;
 }
@@ -375,18 +400,20 @@ const char* LibraryActivity::sortLabel() const {
       return tr(STR_LIBRARY_GENRE);
     case Sort::DateAdded:
       return tr(STR_LIBRARY_DATE_ADDED);
+    case Sort::DueDate:
+      return tr(STR_LIBRARY_DUE_DATE);
   }
   return tr(STR_LIBRARY_DATE_ADDED);
 }
 
 bool LibraryActivity::hasActiveFilter() const {
-  return !query.empty() || !SETTINGS.libraryShowEpub || !SETTINGS.libraryShowXtc || !SETTINGS.libraryShowTxt ||
+  return !query.empty() || filters.active() || !SETTINGS.libraryShowEpub || !SETTINGS.libraryShowXtc || !SETTINGS.libraryShowTxt ||
          !SETTINGS.libraryShowMarkdown || SETTINGS.libraryHideFinishedBooks;
 }
 
 int LibraryActivity::rowCount() const {
   if (sort == Sort::RecentlyRead) return static_cast<int>(recentCount);
-  if (hasActiveFilter()) return filteredCount;
+  if (usesFilterRows()) return loanRows + filteredCount;
   return index.bookCount();
 }
 
@@ -413,8 +440,9 @@ void LibraryActivity::loadGridProgress() {
 
 uint16_t LibraryActivity::ordinalForRow(const int row) {
   if (sort == Sort::RecentlyRead || row < 0 || row >= rowCount()) return UINT16_MAX;
-  if (hasActiveFilter()) {
-    const uint16_t sourceRow = filteredSourceRow(static_cast<uint16_t>(row));
+  if (usesFilterRows()) {
+    if (row < loanRows) return loanOrdinals[row];
+    const uint16_t sourceRow = filteredSourceRow(static_cast<uint16_t>(row - loanRows));
     return sourceRow == UINT16_MAX ? UINT16_MAX : index.ordinalForRow(filterOrder, sourceRow);
   }
   return index.ordinalForRow(indexOrder(), static_cast<uint16_t>(row));
@@ -462,6 +490,7 @@ bool LibraryActivity::readBook(const int row, RecentBook& book, const bool fullP
 void LibraryActivity::applyFilter() {
   recentBadgeWork.reset();
   filteredCount = 0;
+  loanRows = 0;
   filterFailed = false;
   filterBits.reset();
   filterRanks.reset();
@@ -470,7 +499,7 @@ void LibraryActivity::applyFilter() {
     resolveRecents();
     return;
   }
-  if (!hasActiveFilter() || !index.isOpen() || index.bookCount() == 0) return;
+  if (!usesFilterRows() || !index.isOpen() || index.bookCount() == 0) return;
   const uint16_t sourceCount = index.bookCount();
   filterOrder = indexOrder();
   filterSourceCount = sourceCount;
@@ -517,6 +546,8 @@ void LibraryActivity::applyFilter() {
     }
     return true;
   };
+  std::string genre;
+  int64_t loanEnds[MAX_LOAN_ROWS];
   for (uint16_t row = 0; row < sourceCount; ++row) {
     if ((row & 31) == 31) delay(1);
     if (row % FILTER_BLOCK_ROWS == 0) filterRanks[row / FILTER_BLOCK_ROWS] = filteredCount;
@@ -575,9 +606,43 @@ void LibraryActivity::applyFilter() {
       }
       if (!cachePath.empty() && BookReadingStats::load(cachePath).isCompleted) continue;
     }
+    if (filters.type != 0 && library::fileTypeFor(name) != filters.type) continue;
+    if (!filters.author.empty() && (!index.readDisplayText(record, title, author) || author != filters.author)) {
+      continue;
+    }
+    if (!filters.genre.empty() && (!index.readGenre(record, genre) || genre != filters.genre)) continue;
+    // Only EPUBs can be loans.
+    if (filters.loan != Loan::Any || sort == Sort::DueDate) {
+      int64_t ends = 0;
+      bool expired = false;
+      if (library::fileTypeFor(name) == library::FileEpub) {
+        if (!readIndexedPath(record)) {
+          filterFailed = true;
+          filteredCount = 0;
+          loanRows = 0;
+          break;
+        }
+        ends = loaninfo::expiresAt(path);
+        expired = filters.loan == Loan::Expired && loaninfo::expired(path);
+      }
+      if (filters.loan == Loan::Borrowed && ends == 0) continue;
+      if (filters.loan == Loan::Expired && !expired) continue;
+      if (sort == Sort::DueDate && ends != 0 && loanRows < MAX_LOAN_ROWS) {
+        int at = loanRows++;
+        while (at > 0 && loanEnds[at - 1] > ends) {
+          loanEnds[at] = loanEnds[at - 1];
+          loanOrdinals[at] = loanOrdinals[at - 1];
+          at--;
+        }
+        loanEnds[at] = ends;
+        loanOrdinals[at] = ordinal;
+        continue;
+      }
+    }
     filterBits[row / 8] |= static_cast<uint8_t>(1u << (row % 8));
     filteredCount++;
   }
+  if (sort == Sort::DueDate && descending) std::reverse(loanOrdinals, loanOrdinals + loanRows);
 }
 
 void LibraryActivity::resetViewport() {
@@ -632,8 +697,13 @@ void LibraryActivity::openDialog(std::unique_ptr<Activity>&& child, ActivityResu
 }
 
 void LibraryActivity::openBook(const int row) {
+  if (selecting) return toggleMarked(row);
   RecentBook book;
   if (!readBook(row, book)) return;
+  if (loaninfo::expired(book.path)) {
+    promptDeleteExpiredLoan(book);
+    return;
+  }
   app.clearTapFlash();
   recentBadgeWork.reset();
   index.close();
@@ -647,15 +717,19 @@ void LibraryActivity::openSortPicker(const int selectedIndex) {
                                       StrId::STR_LIBRARY_AUTHOR_FIRST_NAME,
                                       StrId::STR_LIBRARY_RECENTLY_OPENED,
                                       StrId::STR_LIBRARY_SERIES,
-                                      StrId::STR_LIBRARY_GENRE};
+                                      StrId::STR_LIBRARY_GENRE,
+                                      StrId::STR_LIBRARY_DUE_DATE};
   const bool buttonOnly = !mappedInput.hasTouchHardware();
   auto onSelect = [this, buttonOnly](const int selected) {
     if (buttonOnly && selected == 0) {
       descending = !descending;
     } else {
       const int method = selected - (buttonOnly ? 1 : 0);
-      if (method < 0 || method > static_cast<int>(Sort::Genre)) return;
+      if (method < 0 || method > static_cast<int>(Sort::DueDate)) return;
       sort = static_cast<Sort>(method);
+      if (sort == Sort::DueDate) descending = false;  // soonest first
+      // Recently Opened lists recent books only, which the filters don't cover.
+      if (sort == Sort::RecentlyRead) filters = {};
       if (!buttonOnly) descending = sort == Sort::DateAdded || sort == Sort::RecentlyRead;
     }
     SETTINGS.librarySortMethod = static_cast<uint8_t>(sort);
@@ -667,28 +741,306 @@ void LibraryActivity::openSortPicker(const int selectedIndex) {
   };
   actionPopup.setDismissOnOutsideTouchDown(true);
   if (buttonOnly) {
-    const char* options[] = {descending ? "Z-A" : "A-Z", I18N.get(choices[0]), I18N.get(choices[1]),
+    const char* options[] = {descending ? tr(STR_SORT_DESCENDING) : tr(STR_SORT_ASCENDING), I18N.get(choices[0]), I18N.get(choices[1]),
                              I18N.get(choices[2]),       I18N.get(choices[3]), I18N.get(choices[4]),
-                             I18N.get(choices[5]),       I18N.get(choices[6])};
-    actionPopup.show(tr(STR_LIBRARY_SORT_BY), options, 8, selectedIndex < 0 ? 0 : selectedIndex, std::move(onSelect));
+                             I18N.get(choices[5]),       I18N.get(choices[6]),
+                             I18N.get(choices[7])};
+    actionPopup.show(tr(STR_LIBRARY_SORT_BY), options, 9, selectedIndex < 0 ? 1 : selectedIndex, std::move(onSelect));
     actionPopup.setDividerAfterOption(0);
   } else {
-    actionPopup.show(StrId::STR_LIBRARY_SORT_BY, choices, 7, static_cast<int>(sort), std::move(onSelect));
+    actionPopup.show(StrId::STR_LIBRARY_SORT_BY, choices, 8, static_cast<int>(sort), std::move(onSelect));
   }
   if (index.isOpen() && index.header().formatVersion < 4)
-    actionPopup.setDisabledOptions(buttonOnly ? std::vector<bool>{false, false, false, false, false, false, true, true}
-                                              : std::vector<bool>{false, false, false, false, false, true, true});
+    actionPopup.setDisabledOptions(buttonOnly ? std::vector<bool>{false, false, false, false, false, false, true, true, false}
+                                              : std::vector<bool>{false, false, false, false, false, true, true, false});
+  requestUpdate();
+}
+
+void LibraryActivity::openReadOrDelete(const int row) {
+  if (selecting) return toggleMarked(row);
+  RecentBook book;
+  if (!readBook(row, book)) return;
+  if (loaninfo::expired(book.path)) {  // nothing left to read: ask to remove it
+    promptDeleteExpiredLoan(book);
+    return;
+  }
+  static constexpr StrId choices[] = {StrId::STR_READ, StrId::STR_BOOK_EDIT, StrId::STR_DELETE};
+  const char* options[] = {I18N.get(choices[0]), I18N.get(choices[1]), I18N.get(choices[2])};
+  actionPopup.show(book.title.c_str(), options, 3, 0, [this, row, book](const int selected) {
+    if (selected == 0) openBook(row);
+    if (selected == 1) openEditDetails(row);
+    if (selected == 2) promptDeleteBook(book);
+  });
   requestUpdate();
 }
 
 void LibraryActivity::openMenu() {
-  static constexpr StrId choices[] = {StrId::STR_SEARCH, StrId::STR_SETTINGS_SHORT, StrId::STR_LIBRARY_RESCAN};
-  actionPopup.show(StrId::STR_MENU, choices, 3, 0, [this](const int selected) {
-    if (selected == 0) openSearch();
-    if (selected == 1) openSettings();
-    if (selected == 2) refreshLibrary();
+  if (selecting) return openSelectionMenu();
+  // Search has its own front button, so Sort takes its place in the menu.
+  static constexpr StrId choices[] = {StrId::STR_LIBRARY_SORT_BY, StrId::STR_LIBRARY_FILTER,
+                                      StrId::STR_LIBRARY_SELECT_BOOKS, StrId::STR_SETTINGS_SHORT,
+                                      StrId::STR_LIBRARY_RESCAN};
+  actionPopup.show(StrId::STR_MENU, choices, 5, 0, [this](const int selected) {
+    if (selected == 0) openSortPicker();
+    if (selected == 1) openFilterMenu();
+    if (selected == 2) startSelecting();
+    if (selected == 3) openSettings();
+    if (selected == 4) refreshLibrary();
   });
   requestUpdate();
+}
+
+void LibraryActivity::startSelecting() {
+  selecting = true;
+  marked.clear();
+  marked.reserve(MAX_MARKED);
+  requestUpdate();
+}
+
+void LibraryActivity::stopSelecting() {
+  selecting = false;
+  std::vector<std::string>().swap(marked);
+  requestUpdate();
+}
+
+bool LibraryActivity::isMarked(const std::string& path) const {
+  return std::find(marked.begin(), marked.end(), path) != marked.end();
+}
+
+void LibraryActivity::toggleMarked(const int row) {
+  RecentBook book;
+  if (!readBook(row, book)) return;
+  app.clearTapFlash();
+  const auto found = std::find(marked.begin(), marked.end(), book.path);
+  if (found != marked.end()) {
+    marked.erase(found);
+  } else if (marked.size() < MAX_MARKED) {
+    marked.push_back(book.path);
+  }
+  requestUpdate();
+}
+
+// The Menu button while selecting: what to change on the marked books.
+void LibraryActivity::openSelectionMenu() {
+  struct Field {
+    std::string label;
+    std::string library::BookOverride::* member;
+  };
+  std::vector<Field> fields;
+  fields.reserve(4 + fieldConfig.custom.size());
+  if (!fieldConfig.hideAuthor) fields.push_back({tr(STR_BOOK_AUTHOR), &library::BookOverride::author});
+  if (!fieldConfig.hideSeries) fields.push_back({tr(STR_LIBRARY_SERIES), &library::BookOverride::series});
+  if (!fieldConfig.hideGenre) fields.push_back({tr(STR_LIBRARY_GENRE), &library::BookOverride::genre});
+  if (!fieldConfig.hideBorrowedFrom) {
+    fields.push_back({tr(STR_BOOK_BORROWED_FROM), &library::BookOverride::borrowedFrom});
+  }
+  for (const auto& field : fieldConfig.custom) {
+    if (!field.hidden) fields.push_back({field.name, nullptr});
+  }
+
+  const bool any = !marked.empty();
+  std::vector<std::string> options;
+  options.reserve(fields.size() + 2);
+  if (any) {
+    for (const auto& field : fields) options.push_back(field.label);
+  }
+  options.emplace_back(tr(STR_LIBRARY_SELECT_ALL));
+  options.emplace_back(tr(STR_LIBRARY_DONE_SELECTING));
+  actionPopup.show(any ? StrId::STR_LIBRARY_CHANGE_FIELD : StrId::STR_MENU, options, 0,
+                   [this, any, fields](const int selected) {
+                     const int count = any ? static_cast<int>(fields.size()) : 0;
+                     if (selected < count) {
+                       const Field field = fields[selected];  // the next popup replaces this closure
+                       if (field.member == &library::BookOverride::genre) {
+                         openBulkGenre();
+                       } else {
+                         typeBulkValue(field.label, field.member, field.member ? std::string() : field.label);
+                       }
+                     } else if (selected == count) {
+                       RecentBook book;
+                       for (int row = 0; row < rowCount() && marked.size() < MAX_MARKED; row++) {
+                         if (readBook(row, book) && !isMarked(book.path)) marked.push_back(book.path);
+                       }
+                       requestUpdate();
+                     } else {
+                       stopSelecting();
+                     }
+                   });
+  requestUpdate();
+}
+
+void LibraryActivity::openBulkGenre() {
+  std::vector<std::string> options;
+  library::loadGenreChoices(options);
+  const int genres = static_cast<int>(options.size());
+  options.emplace_back(tr(STR_BOOK_GENRE_ADD));
+  options.emplace_back(tr(STR_BOOK_GENRE_OWN));
+  actionPopup.show(StrId::STR_LIBRARY_GENRE, options, 0, [this, genres](const int selected) {
+    if (selected < genres) {
+      std::vector<std::string> choices;
+      library::loadGenreChoices(choices);
+      if (selected < static_cast<int>(choices.size())) {
+        applyBulk(&library::BookOverride::genre, {}, choices[selected]);
+      }
+    } else if (selected == genres) {
+      typeBulkValue(tr(STR_LIBRARY_GENRE), &library::BookOverride::genre, {});
+    } else {
+      applyBulk(&library::BookOverride::genre, {}, {});
+    }
+  });
+  requestUpdate();
+}
+
+void LibraryActivity::typeBulkValue(const std::string& label, std::string library::BookOverride::* member,
+                                    const std::string& custom) {
+  openDialog(makeUniqueNoThrow<KeyboardEntryActivity>(renderer, mappedInput, label.c_str(), "",
+                                                      library::MAX_OVERRIDE_BYTES, InputType::Text),
+             [this, member, custom](const ActivityResult& result) {
+               const auto* text = std::get_if<KeyboardResult>(&result.data);
+               // Nothing typed changes nothing: it must not wipe every marked book.
+               if (result.isCancelled || !text || text->text.empty()) return;
+               applyBulk(member, custom, text->text);
+             });
+}
+
+void LibraryActivity::applyBulk(std::string library::BookOverride::* member, const std::string& custom,
+                                const std::string& value) {
+  const int saved = bookedits::applyToMany(marked, member, custom, value);
+  LOG_INF("LIB", "Changed %d of %u books", saved, static_cast<unsigned>(marked.size()));
+  stopSelecting();
+  reloadAfterBookAction();
+}
+
+std::string LibraryActivity::filterSummary() const {
+  std::string text;
+  const auto add = [&text](const char* part) {
+    if (!text.empty()) text += " + ";
+    text += part;
+  };
+  if (!filters.author.empty()) add(filters.author.c_str());
+  if (!filters.genre.empty()) add(filters.genre.c_str());
+  if (filters.type != 0) add(fileTypeName(filters.type));
+  if (filters.loan == Loan::Borrowed) add(tr(STR_LIBRARY_FILTER_BORROWED));
+  if (filters.loan == Loan::Expired) add(tr(STR_LIBRARY_FILTER_EXPIRED));
+  return text;
+}
+
+// Each line shows what is picked; choosing it changes that one filter only.
+void LibraryActivity::openFilterMenu() {
+  const auto line = [](const char* label, const char* value) {
+    std::string out = label;
+    if (value && value[0] != '\0') out.append(": ").append(value);
+    return out;
+  };
+  std::vector<std::string> options;
+  options.reserve(6);
+  options.emplace_back(tr(STR_LIBRARY_FILTER_ALL));
+  options.push_back(line(tr(STR_BOOK_AUTHOR), filters.author.c_str()));
+  options.push_back(line(tr(STR_LIBRARY_GENRE), filters.genre.c_str()));
+  options.push_back(line(tr(STR_LIBRARY_FILE_TYPE), filters.type != 0 ? fileTypeName(filters.type) : nullptr));
+  options.push_back(line(tr(STR_LIBRARY_FILTER_BORROWED),
+                         filters.loan == Loan::Borrowed ? tr(STR_SELECTED) : nullptr));
+  options.push_back(line(tr(STR_LIBRARY_FILTER_EXPIRED),
+                         filters.loan == Loan::Expired ? tr(STR_SELECTED) : nullptr));
+  actionPopup.show(StrId::STR_LIBRARY_FILTER, options, 0, [this](const int selected) {
+    if (selected == 0) {
+      filters = {};
+      filtersChanged();
+    }
+    // else-if: opening the next popup replaces this closure.
+    else if (selected == 1) openAuthorOrGenre(true);
+    else if (selected == 2) openAuthorOrGenre(false);
+    else if (selected == 3) openTypeFilter();
+    else if (selected == 4 || selected == 5) {
+      const Loan picked = selected == 4 ? Loan::Borrowed : Loan::Expired;
+      filters.loan = filters.loan == picked ? Loan::Any : picked;  // again turns it off
+      filtersChanged();
+    }
+  });
+  requestUpdate();
+}
+
+void LibraryActivity::openTypeFilter() {
+  static constexpr uint8_t TYPES[] = {0, library::FileEpub, library::FileXtc, library::FileTxt, library::FileMarkdown};
+  std::vector<std::string> values;
+  values.reserve(std::size(TYPES));
+  for (const uint8_t type : TYPES) values.emplace_back(type == 0 ? tr(STR_LIBRARY_FILTER_ANY) : fileTypeName(type));
+  actionPopup.show(StrId::STR_LIBRARY_FILE_TYPE, values, 0, [this](const int selected) {
+    if (selected < 0 || selected >= static_cast<int>(std::size(TYPES))) return;
+    filters.type = TYPES[selected];
+    filtersChanged();
+  });
+  requestUpdate();
+}
+
+void LibraryActivity::openAuthorOrGenre(const bool author) {
+  // The lists come from the whole-library index, which Recently Opened skips.
+  if (sort == Sort::RecentlyRead) {
+    sort = Sort::Title;
+    descending = false;
+    refreshIndexIfNeeded(true);
+    resetViewport();
+  }
+  // Index order keeps equal names together; the cap bounds the popup's memory.
+  constexpr size_t MAX_VALUES = 200;
+  std::vector<std::string> values;
+  values.reserve(32);
+  values.emplace_back(tr(STR_LIBRARY_FILTER_ANY));
+  const auto order = author ? library::SortOrder::AuthorAsc : library::SortOrder::GenreAsc;
+  std::string title;
+  std::string value;
+  for (uint16_t row = 0; index.isOpen() && row < index.bookCount() && values.size() <= MAX_VALUES; ++row) {
+    if ((row & 31) == 31) delay(1);
+    library::ClixRecord record{};
+    const uint16_t ordinal = index.ordinalForRow(order, row);
+    if (ordinal == UINT16_MAX || !index.readRecord(ordinal, record)) continue;
+    const bool read = author ? index.readDisplayText(record, title, value) : index.readGenre(record, value);
+    if (read && !value.empty() && (values.size() == 1 || values.back() != value)) values.push_back(value);
+  }
+  if (values.size() == 1) {
+    BookActions::drawToast(renderer, tr(STR_LIBRARY_NO_RESULTS));
+    delay(BookActions::CONFIRM_TOAST_MS);
+    requestUpdate();
+    return;
+  }
+  actionPopup.show(author ? StrId::STR_BOOK_AUTHOR : StrId::STR_LIBRARY_GENRE, values, 0,
+                   [this, author, values](const int selected) {
+                     if (selected < 0 || selected >= static_cast<int>(values.size())) return;
+                     (author ? filters.author : filters.genre) = selected == 0 ? std::string() : values[selected];
+                     filtersChanged();
+                   });
+  requestUpdate();
+}
+
+void LibraryActivity::filtersChanged() {
+  if (filters.active() && sort == Sort::RecentlyRead) {
+    sort = Sort::Title;
+    descending = false;
+  }
+  refreshIndexIfNeeded(true);
+  resetViewport();
+  requestUpdate();
+}
+
+void LibraryActivity::openEditDetails(const int row) {
+  RecentBook book;
+  if (!readBook(row, book)) return;
+  library::BookOverride shown;
+  library::loadBookOverride(book.path, shown);
+  shown.title = book.title;
+  shown.author = book.author;
+  if (sort != Sort::RecentlyRead && index.isOpen()) {
+    library::ClixRecord record{};
+    const uint16_t ordinal = ordinalForRow(row);
+    if (ordinal != UINT16_MAX && index.readRecord(ordinal, record)) {
+      std::string value;
+      if (index.readSeries(record, value)) shown.series = value;
+      if (index.readGenre(record, value)) shown.genre = value;
+    }
+  }
+  // Rebuilds only if something was saved.
+  openDialog(makeUniqueNoThrow<BookEditActivity>(renderer, mappedInput, book.path, std::move(shown)),
+             [this](const ActivityResult&) { reloadAfterBookAction(); });
 }
 
 void LibraryActivity::openSearch() {
@@ -867,16 +1219,19 @@ void LibraryActivity::latchInput() {
     buttonNavigator.onNextContinuous([&] { queueInput(Type::NextPage); });
     buttonNavigator.onPreviousContinuous([&] { queueInput(Type::PreviousPage); });
   } else {
-    if (mappedInput.wasReleased(MappedInputManager::Button::Left)) queueInput(Type::LeftRelease);
-    if (mappedInput.wasReleased(MappedInputManager::Button::Right)) queueInput(Type::RightRelease);
-    buttonNavigator.onRelease({MappedInputManager::Button::Down, MappedInputManager::Button::Down},
-                              [&] { queueInput(Type::Next); });
-    buttonNavigator.onRelease({MappedInputManager::Button::Up, MappedInputManager::Button::Up},
-                              [&] { queueInput(Type::Previous); });
-    buttonNavigator.onContinuous({MappedInputManager::Button::Down, MappedInputManager::Button::Down},
-                                 [&] { queueInput(Type::NextPage); });
-    buttonNavigator.onContinuous({MappedInputManager::Button::Up, MappedInputManager::Button::Up},
-                                 [&] { queueInput(Type::PreviousPage); });
+    using Button = MappedInputManager::Button;
+    // LeftRelease opens Search and RightRelease the Menu, wherever they sit.
+    const bool onSide = SETTINGS.libraryMenuOnSide != 0;
+    const Button search = onSide ? Button::Up : Button::Left;
+    const Button menu = onSide ? Button::Down : Button::Right;
+    const Button previous = onSide ? Button::Left : Button::Up;
+    const Button next = onSide ? Button::Right : Button::Down;
+    if (mappedInput.wasReleased(search)) queueInput(Type::LeftRelease);
+    if (mappedInput.wasReleased(menu)) queueInput(Type::RightRelease);
+    buttonNavigator.onRelease({next, next}, [&] { queueInput(Type::Next); });
+    buttonNavigator.onRelease({previous, previous}, [&] { queueInput(Type::Previous); });
+    buttonNavigator.onContinuous({next, next}, [&] { queueInput(Type::NextPage); });
+    buttonNavigator.onContinuous({previous, previous}, [&] { queueInput(Type::PreviousPage); });
   }
 }
 
@@ -957,14 +1312,21 @@ void LibraryActivity::handleInput(const LibraryInputBuffer::Event& input) {
     pendingInput.clear();
     if (selection < CONTROL_COUNT)
       activateControl(selection);
-    else if (rowCount() > 0)
-      openBook(selection - CONTROL_COUNT);
+    else if (rowCount() > 0) {
+      if (mappedInput.hasTouchHardware())
+        openBook(selection - CONTROL_COUNT);
+      else
+        openReadOrDelete(selection - CONTROL_COUNT);
+    }
     return;
   }
   if (input.type == Type::BackRelease) {
     pendingInput.clear();
-    if (!query.empty()) {
+    if (selecting) {
+      stopSelecting();
+    } else if (!query.empty() || filters.active()) {
       query.clear();
+      filters = {};
       applyFilter();
       resetViewport();
       requestUpdate();
@@ -1010,7 +1372,7 @@ void LibraryActivity::handleInput(const LibraryInputBuffer::Event& input) {
   if (!mappedInput.hasTouchHardware()) {
     if (input.type == Type::LeftRelease) {
       pendingInput.clear();
-      openSortPicker();
+      openSearch();
       return;
     }
     if (input.type == Type::RightRelease) {
@@ -1069,7 +1431,6 @@ void LibraryActivity::handleInput(const LibraryInputBuffer::Event& input) {
 bool LibraryActivity::isFinishedRow(const int row) {
   // Every recent row passed the same read-only check when the filter was built.
   if (sort == Sort::RecentlyRead && SETTINGS.libraryHideFinishedBooks) return false;
-  // Rows are drawn with only the file name (or the full path for recents).
   if (rowScratch.path.empty() || UITheme::getFileIcon(rowScratch.path) != UIIcon::Book) return false;
   const bool recentRow = sort == Sort::RecentlyRead;
   library::ClixRecord record{};
@@ -1144,36 +1505,69 @@ void LibraryActivity::listScreen(UiApp::ScreenType& screen, void* user) {
 
 void LibraryActivity::provideRow(void* user, const uint16_t row, fui::ListItem& item) {
   auto* self = static_cast<LibraryActivity*>(user);
-  if (!self->readBook(row, self->rowScratch, false)) {
+  if (!self->readBook(row, self->rowScratch)) {
     item.label = tr(STR_LIBRARY_UNAVAILABLE);
     item.enabled = false;
     return;
   }
+  if (self->selecting) {
+    self->rowScratch.title.insert(0, self->isMarked(self->rowScratch.path) ? "[x] " : "[ ] ");
+  }
   item.label = self->rowScratch.title.c_str();
+  const library::FieldConfig& fields = self->fieldConfig;
+  if (fields.hideAuthor) self->rowScratch.author.clear();
+  const bool showSeries = SETTINGS.libraryShowSeries && !fields.hideSeries;
+  const bool showGenre = SETTINGS.libraryShowGenre && !fields.hideGenre;
   if (!self->rowScratch.author.empty()) item.subtitle = self->rowScratch.author.c_str();
   if (self->sort != Sort::RecentlyRead && SETTINGS.libraryUseMetadata &&
-      (SETTINGS.libraryShowSeries || SETTINGS.libraryShowGenre)) {
+      (showSeries || showGenre)) {
     library::ClixRecord record{};
     const uint16_t ordinal = self->ordinalForRow(row);
     if (ordinal != UINT16_MAX && self->index.readRecord(ordinal, record) &&
         self->index.readSeries(record, self->seriesScratch) && self->index.readGenre(record, self->genreScratch) &&
-        ((SETTINGS.libraryShowSeries && !self->seriesScratch.empty()) ||
-         (SETTINGS.libraryShowGenre && !self->genreScratch.empty()))) {
+        ((showSeries && !self->seriesScratch.empty()) ||
+         (showGenre && !self->genreScratch.empty()))) {
       self->subtitleScratch = self->rowScratch.author;
       if (!self->subtitleScratch.empty()) self->subtitleScratch.append(" · ");
-      if (SETTINGS.libraryShowSeries && !self->seriesScratch.empty()) {
+      if (showSeries && !self->seriesScratch.empty()) {
         self->subtitleScratch.append(tr(STR_LIBRARY_SERIES));
         self->subtitleScratch.append(": ");
         self->subtitleScratch.append(self->seriesScratch);
       }
-      if (SETTINGS.libraryShowGenre && !self->genreScratch.empty()) {
-        if (SETTINGS.libraryShowSeries && !self->seriesScratch.empty()) self->subtitleScratch.append(" · ");
+      if (showGenre && !self->genreScratch.empty()) {
+        if (showSeries && !self->seriesScratch.empty()) self->subtitleScratch.append(" · ");
         self->subtitleScratch.append(tr(STR_LIBRARY_GENRE));
         self->subtitleScratch.append(": ");
         self->subtitleScratch.append(self->genreScratch);
       }
       item.subtitle = self->subtitleScratch.c_str();
     }
+  }
+  char loan[48];
+  loaninfo::label(self->rowScratch.path, loan, sizeof(loan));
+  library::BookOverride correction;
+  library::loadBookOverride(self->rowScratch.path, correction);
+  if (fields.hideBorrowedFrom) correction.borrowedFrom.clear();
+  if (loan[0] != '\0' || !correction.borrowedFrom.empty()) {
+    // The due date and lender lead the second line, ahead of the author.
+    std::string lead = loan;
+    if (!correction.borrowedFrom.empty()) {
+      if (!lead.empty()) lead += ", ";
+      lead += correction.borrowedFrom;
+    }
+    if (item.subtitle != self->subtitleScratch.c_str()) self->subtitleScratch = self->rowScratch.author;
+    if (!self->subtitleScratch.empty()) lead += " · ";
+    self->subtitleScratch.insert(0, lead);
+    item.subtitle = self->subtitleScratch.c_str();
+  }
+  for (const auto& field : fields.custom) {
+    if (field.hidden) continue;
+    const std::string value = correction.extraValue(field.name);
+    if (value.empty()) continue;
+    if (item.subtitle != self->subtitleScratch.c_str()) self->subtitleScratch = self->rowScratch.author;
+    if (!self->subtitleScratch.empty()) self->subtitleScratch.append(" · ");
+    self->subtitleScratch.append(field.name).append(": ").append(value);
+    item.subtitle = self->subtitleScratch.c_str();
   }
   const UIIcon icon = self->isFinishedRow(row) ? UIIcon::BookCheck : UITheme::getFileIcon(self->rowScratch.path);
   item.icon = listIconFor(icon, 32);
@@ -1206,7 +1600,7 @@ void LibraryActivity::provideRow(void* user, const uint16_t row, fui::ListItem& 
         if (self->groupKeyScratch != self->previousGroupKeyScratch) item.sectionHeading = self->groupHeading.c_str();
       }
     }
-  } else if (self->sort != Sort::RecentlyRead) {
+  } else if (self->sort != Sort::RecentlyRead && self->sort != Sort::DueDate) {
     const uint32_t initial = self->groupForRow(row);
     if (row == 0 || initial != self->groupForRow(row - 1)) {
       self->groupHeading.clear();
@@ -1307,9 +1701,13 @@ void LibraryActivity::buildListScreen(UiApp::ScreenType& screen) {
   const int16_t headerBottom = static_cast<int16_t>(TouchHeaderBackButton::contentTop(renderer, mappedInput));
   const int buttonHintsHeight =
       mappedInput.hasTouchHardware() ? 0 : UITheme::getInstance().getMetrics().buttonHintsHeight;
-  screen.setContentMarginFromScreen(fui::Insets{headerBottom, static_cast<int16_t>(bounds[1]),
+  // Keep rows clear of the side button hints.
+  const int sideHints = !mappedInput.hasTouchHardware() && SETTINGS.libraryMenuOnSide != 0
+                            ? BaseMetrics::values.sideButtonHintsWidth
+                            : 0;
+  screen.setContentMarginFromScreen(fui::Insets{headerBottom, static_cast<int16_t>(bounds[1] + sideHints),
                                                 static_cast<int16_t>(FOOTER_HEIGHT + buttonHintsHeight + bounds[2]),
-                                                static_cast<int16_t>(bounds[3])});
+                                                static_cast<int16_t>(bounds[3] + sideHints)});
   // Every header icon owns a 44px touch box, with 10px of clearance.
   const int16_t controlSize = HEADER_CONTROL_SIZE;
   const auto header = TouchHeaderBackButton::headerRect(renderer, mappedInput);
@@ -1359,6 +1757,21 @@ void LibraryActivity::buildListScreen(UiApp::ScreenType& screen) {
     const auto search =
         screen.take(fui::LayoutAnchor::Top, uiTarget.lineHeight(screen.theme().smallText.font) + 8).inset(statusInsets);
     uiTarget.text(search, query.c_str(), screen.theme().smallText);
+  }
+  if (selecting) {
+    const auto line =
+        screen.take(fui::LayoutAnchor::Top, uiTarget.lineHeight(screen.theme().smallText.font) + 8).inset(statusInsets);
+    char text[64];
+    snprintf(text, sizeof(text), tr(STR_LIBRARY_SELECTED_COUNT), static_cast<int>(marked.size()),
+             static_cast<int>(MAX_MARKED));
+    uiTarget.text(line, text, screen.theme().smallText);
+  }
+  if (filters.active()) {
+    const auto line =
+        screen.take(fui::LayoutAnchor::Top, uiTarget.lineHeight(screen.theme().smallText.font) + 8).inset(statusInsets);
+    char text[96];
+    snprintf(text, sizeof(text), "%s: %s", tr(STR_LIBRARY_FILTER), filterSummary().c_str());
+    uiTarget.text(line, text, screen.theme().smallText);
   }
   screen.spacer(static_cast<int16_t>(metrics.verticalSpacing));
   if (rowCount() == 0) {
@@ -1505,6 +1918,11 @@ void LibraryActivity::buildGrid(UiApp::ScreenType& screen) {
     }
     renderer.maskRoundedRectOutsideCorners(x, y, coverWidth, coverHeight, GRID_COVER_CORNER_RADIUS, Color::White);
     renderer.drawRoundedRect(x, y, coverWidth, coverHeight, 2, GRID_COVER_CORNER_RADIUS, true);
+    if (available) LoanBadge::draw(renderer, Rect{x, y, coverWidth, coverHeight}, rowScratch.path);
+    if (available && selecting && isMarked(rowScratch.path)) {
+      renderer.fillRoundedRect(x + 4, y + 4, 24, 24, 4, Color::Black);
+      renderer.drawRoundedRect(x + 8, y + 8, 16, 16, 2, 2, false);
+    }
     if (row == selectedRow) {
       renderer.drawRoundedRect(x - GRID_SELECTION_PADDING, y - GRID_SELECTION_PADDING,
                                coverWidth + 2 * GRID_SELECTION_PADDING, coverHeight + 2 * GRID_SELECTION_PADDING, 3,
@@ -1608,13 +2026,16 @@ void LibraryActivity::render(RenderLock&&) {
   uiReady = true;
   if (actionPopup.processRender(renderer, mappedInput)) return;
   const char* confirmLabel = !mappedInput.hasTouchHardware() && rowCount() == 0 ? ""
-                             : selection < CONTROL_COUNT                        ? tr(STR_SELECT)
-                                                                                : tr(STR_OPEN);
+                             : !mappedInput.hasTouchHardware() || selection < CONTROL_COUNT ? tr(STR_SELECT)
+                                                                                            : tr(STR_OPEN);
+  const bool menuOnSide = !mappedInput.hasTouchHardware() && SETTINGS.libraryMenuOnSide != 0;
+  const bool frontMoves = mappedInput.hasTouchHardware() || menuOnSide;
   const auto labels =
-      mappedInput.mapLabels(mappedInput.withBackArrow(query.empty() ? tr(STR_HOME) : tr(STR_BACK)), confirmLabel,
-                            mappedInput.hasTouchHardware() ? tr(STR_DIR_UP) : tr(STR_SORT),
-                            mappedInput.hasTouchHardware() ? tr(STR_DIR_DOWN) : tr(STR_MENU));
+      mappedInput.mapLabels(mappedInput.withBackArrow(!selecting && query.empty() && !filters.active() ? tr(STR_HOME) : tr(STR_BACK)), confirmLabel,
+                            frontMoves ? tr(STR_DIR_UP) : tr(STR_SEARCH),
+                            frontMoves ? tr(STR_DIR_DOWN) : tr(STR_MENU));
   GUI.drawButtonHints(renderer, labels.btn1, labels.btn2, labels.btn3, labels.btn4);
+  if (menuOnSide) GUI.drawSideButtonHints(renderer, tr(STR_SEARCH), tr(STR_MENU));
   char footer[32];
   snprintf(footer, sizeof(footer), tr(STR_LIBRARY_FILES_COUNT), static_cast<unsigned>(rowCount()));
   int bounds[4]{};
@@ -1646,6 +2067,7 @@ void LibraryActivity::promptDeleteBook(const RecentBook& book) {
       LOG_ERR("LIB", "Failed to delete file: %s", path.c_str());
       return;
     }
+    bookkey::removeSidecars(path);
     // A deleted book has nothing left to upload or pull.
     SyncPending::removePath(path);
     BookSyncFile::onDeleted(path);
@@ -1659,6 +2081,20 @@ void LibraryActivity::promptDeleteBook(const RecentBook& book) {
 
   const std::string heading = tr(STR_DELETE_ITEM_CONFIRM);
   openDialog(makeUniqueNoThrow<ConfirmationActivity>(renderer, mappedInput, heading, book.title), std::move(handler));
+}
+
+void LibraryActivity::promptDeleteExpiredLoan(const RecentBook& book) {
+  const std::string path = book.path;
+  std::vector<FileBrowserActionActivity::MenuItem> items{{FileBrowserAction::Delete, StrId::STR_LOAN_REMOVE}};
+  openDialog(makeUniqueNoThrow<FileBrowserActionActivity>(
+                 renderer, mappedInput, std::string(tr(STR_LOAN_BADGE_EXPIRED)) + ": " + book.title, std::move(items),
+                 /*ignoreInitialConfirmRelease=*/true),
+             [this, path](const ActivityResult& res) {
+               if (res.isCancelled || !BookActions::deleteExpiredLoan(path)) return;
+               // The card changed, so a cancelled scan must not keep showing this book.
+               scanCancelledThisVisit = false;
+               reloadAfterBookAction();
+             });
 }
 
 void LibraryActivity::promptRemoveBook(const std::string& path, const std::string& title) {
@@ -1678,6 +2114,7 @@ void LibraryActivity::promptRemoveBook(const std::string& path, const std::strin
 }
 
 void LibraryActivity::showBookActionMenu(const size_t bookIndex, const bool ignoreInitialConfirmRelease) {
+  if (selecting) return toggleMarked(static_cast<int>(bookIndex));
   RecentBook book;
   if (!readBook(static_cast<int>(bookIndex), book)) return;
   const auto& recents = RECENT_BOOKS.getBooks();

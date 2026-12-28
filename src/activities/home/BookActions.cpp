@@ -43,6 +43,7 @@
 #include "sync/SyncPending.h"
 #include "util/BookCacheUtils.h"
 #include "util/BookMoveUtils.h"
+#include "util/LoanInfo.h"
 
 namespace BookActions {
 namespace {
@@ -264,12 +265,31 @@ bool deleteFile(const std::string& fullPath) {
     LOG_ERR("BookActions", "Failed to delete file: %s", fullPath.c_str());
     return false;
   }
+  bookkey::removeSidecars(fullPath);
   library::invalidateLibraryIndex();
   clearFileMetadata(fullPath);
   SyncPending::removePath(fullPath);
   BookSyncFile::onDeleted(fullPath);
   ImageFolderIndex::invalidateForPath(fullPath.c_str());
   sdFontSystem.markRegistryDirtyForPath(fullPath.c_str());
+  return true;
+}
+
+bool deleteExpiredLoan(const std::string& fullPath) {
+  if (!Storage.remove(fullPath.c_str())) {
+    LOG_ERR("BookActions", "Failed to delete file: %s", fullPath.c_str());
+    return false;
+  }
+  bookkey::removeSidecars(fullPath);
+  // The cache holds decoded pages and pictures: it goes with the book.
+  if (!Epub(fullPath, "/.crosspoint").clearCache()) {
+    LOG_ERR("BookActions", "Failed to clear cache: %s", fullPath.c_str());
+  }
+  library::invalidateLibraryIndex();
+  RECENT_BOOKS.removeByPath(fullPath);
+  SyncPending::removePath(fullPath);
+  BookSyncFile::onDeleted(fullPath);
+  loaninfo::reset();
   return true;
 }
 

@@ -115,6 +115,7 @@ void BookSearchActivity::drawProgress(const bool force) {
 
 const char* BookSearchActivity::chapterTitle(const uint16_t spineIndex) {
   for (const auto& name : chapterNames) {
+    // cppcheck-suppress useStlAlgorithm ; find_if here trips a false stlcstr error in CI
     if (name.spineIndex == spineIndex) return name.title.empty() ? nullptr : name.title.c_str();
   }
   return nullptr;

@@ -599,6 +599,8 @@ bool ImageBlock::render(GfxRenderer& renderer, const int x, const int y, const b
   bool success = decoder->decodeToFramebuffer(imagePath, renderer, config);
   if (!success) {
     LOG_ERR("IMG", "Failed to decode image: %s", imagePath.c_str());
+    // The extracted copy may be cut short. Drop it so a later visit starts fresh.
+    if (!sourcePath.empty() && Storage.exists(imagePath.c_str())) Storage.remove(imagePath.c_str());
     rememberImageFailure(imagePath, grayscale);
     renderPlaceholder(renderer, x, y, foregroundBlack);
     return true;

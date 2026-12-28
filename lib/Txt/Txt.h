@@ -15,12 +15,17 @@ class Txt {
   bool loaded = false;
   size_t fileSize = 0;
 
+ private:
+  std::string shownTitle;
+
  public:
   explicit Txt(std::string path, std::string cacheBasePath);
 
   bool load();
   [[nodiscard]] const std::string& getPath() const { return filepath; }
   [[nodiscard]] const std::string& getCachePath() const { return cachePath; }
+  // The owner's Library correction; empty keeps the file name.
+  void setShownDetails(std::string title, std::string) { shownTitle = std::move(title); }
   [[nodiscard]] std::string getTitle() const;
   [[nodiscard]] size_t getFileSize() const { return fileSize; }
 

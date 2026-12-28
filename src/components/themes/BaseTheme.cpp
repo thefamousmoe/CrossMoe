@@ -22,6 +22,7 @@
 #include "RecentBooksStore.h"
 #include "activities/reader/BookReadingStats.h"
 #include "components/HeaderDate.h"
+#include "components/LoanBadge.h"
 #include "components/TouchActionButtons.h"
 #include "components/TouchRegistry.h"
 #include "components/UIScale.h"
@@ -29,6 +30,7 @@
 #include "components/UIThemeTokens.h"
 #include "fontIds.h"
 #include "util/BatteryDiagnosticLog.h"
+#include "util/LoanInfo.h"
 
 // Internal constants
 namespace {
@@ -663,6 +665,7 @@ void BaseTheme::drawRecentBookCover(GfxRenderer& renderer, Rect rect, const std:
 
           // Draw border around the card
           renderer.drawRect(bookX, bookY, bookWidth, bookHeight);
+          LoanBadge::draw(renderer, Rect{bookX, bookY, bookWidth, bookHeight}, recentBooks[0].path, /*atTop=*/true);
 
           // No bookmark ribbon when cover is shown - it would just cover the art
 
@@ -984,6 +987,9 @@ void BaseTheme::drawReaderStatusBar(const GfxRenderer& renderer, const ReaderSta
         snprintf(scratch, len, tr(STR_STATUS_BAR_WPM_FORMAT), static_cast<unsigned long>(*wpm));
         return scratch;
       }
+      case ReaderStatusBarItem::LoanDue:
+        if (content.previewClock) return "Due Jan 4";  // settings preview sample
+        return content.outsideReader && loaninfo::statusBarLabel(scratch, len) ? scratch : nullptr;
       case ReaderStatusBarItem::ChapterPageCount:
         if (!content.showProgress || content.chapterPageCount <= 0) return nullptr;
         snprintf(scratch, len, "%s%d/%d", content.pageCountEstimated ? "~" : "", content.chapterPage,

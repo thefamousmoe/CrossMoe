@@ -20,6 +20,7 @@
 #include "activities/ActivityManager.h"
 #include "activities/network/CalibreConnectActivity.h"
 #include "activities/network/StatsUploadActivity.h"
+#include "activities/settings/SdFirmwareUpdateActivity.h"
 #include "components/CompactHeader.h"
 #include "components/TouchHeaderBackButton.h"
 #include "components/UITheme.h"
@@ -378,6 +379,7 @@ void CrossPointWebServerActivity::startWebServer() {
   webServer->setUploadCancelCheck(
       [](void* context) { return static_cast<CrossPointWebServerActivity*>(context)->checkUploadCancellation(); },
       this);
+  webServer->allowFirmwareInstall();
   webServer->begin();
 
   if (webServer->isRunning()) {
@@ -426,6 +428,17 @@ void CrossPointWebServerActivity::exitToOrigin() {
     returnBookPath = APP_STATE.openEpubPath;
   }
   activityManager.goToReader(returnBookPath, true);
+}
+
+void CrossPointWebServerActivity::askToInstallFirmware() {
+  auto update = makeUniqueNoThrow<SdFirmwareUpdateActivity>(renderer, mappedInput, false,
+                                                            CrossPointWebServer::WEB_FIRMWARE_PATH);
+  if (!update) {
+    LOG_ERR("WEBACT", "Not enough memory to install the update");
+    return;
+  }
+  // The server waits underneath; declining comes back to it.
+  startActivityForResult(std::move(update), [this](const ActivityResult&) { requestUpdate(); });
 }
 
 void CrossPointWebServerActivity::stopWebServer() {
@@ -520,6 +533,7 @@ void CrossPointWebServerActivity::loop() {
         }
       }
       lastHandleClientTime = millis();
+      if (webServer->takeFirmwareRequest()) askToInstallFirmware();
     }
   }
 }

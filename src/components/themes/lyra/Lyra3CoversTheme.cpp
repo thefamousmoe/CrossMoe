@@ -8,6 +8,7 @@
 #include <vector>
 
 #include "RecentBooksStore.h"
+#include "components/LoanBadge.h"
 #include "components/TouchRegistry.h"
 #include "components/UITheme.h"
 #include "components/UiAppHelpers.h"
@@ -79,6 +80,10 @@ void Lyra3CoversTheme::drawRecentBookCover(GfxRenderer& renderer, Rect rect, con
           drawLucideIcon(renderer, icon_book_open_32, tileX + hPaddingInSelection + 24,
                          tileY + hPaddingInSelection + 24);
         }
+        LoanBadge::draw(renderer,
+                        Rect{tileX + hPaddingInSelection, tileY + hPaddingInSelection,
+                             tileWidth - 2 * hPaddingInSelection, Lyra3CoversMetrics::values.homeCoverHeight},
+                        recentBooks[i].path);
       }
 
       coverBufferStored = storeCoverBuffer();

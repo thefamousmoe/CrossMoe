@@ -1,5 +1,6 @@
 add_executable(LibraryBuilderTest
   LibraryBuilderTest.cpp
+  ${REPO_ROOT}/lib/LibraryIndex/BookOverrides.cpp
   ${REPO_ROOT}/lib/LibraryIndex/LibraryBuilder.cpp
   ${REPO_ROOT}/lib/LibraryIndex/LibraryIndexFile.cpp
   ${REPO_ROOT}/lib/LibraryIndex/LibraryMetadataCache.cpp

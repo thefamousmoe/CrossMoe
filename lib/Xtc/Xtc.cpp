@@ -288,6 +288,7 @@ void Xtc::setupCacheDir() const {
 }
 
 std::string Xtc::getTitle() const {
+  if (!shownTitle.empty()) return shownTitle;
   if (!loaded || !parser) {
     return "";
   }
@@ -316,6 +317,7 @@ std::string Xtc::getTitle() const {
 }
 
 std::string Xtc::getAuthor() const {
+  if (!shownAuthor.empty()) return shownAuthor;
   if (!loaded || !parser) {
     return "";
   }

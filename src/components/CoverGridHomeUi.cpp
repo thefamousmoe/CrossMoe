@@ -13,6 +13,7 @@
 #include "MappedInputManager.h"
 #include "TouchRegistry.h"
 #include "UITheme.h"
+#include "components/LoanBadge.h"
 #include "components/icons/listIcons.h"
 
 namespace fui = freeink::ui;
@@ -293,5 +294,8 @@ bool CoverGridHomeUi::paintFramedCover(fui::DrawTarget& target, fui::Rect rect, 
   target.fill(fui::Rect{static_cast<int16_t>(rect.x + SHADOW_OFFSET), rect.bottom(), rect.width, SHADOW_OFFSET}, ink);
   const bool drawn = index < coverPaths.size() && coverCache.paint(rect, index, coverPaths[index]);
   target.stroke(rect, ink, 1, 0);
+  if (books && index < books->size()) {
+    LoanBadge::draw(renderer, Rect{rect.x, rect.y, rect.width, rect.height}, (*books)[index].path);
+  }
   return drawn;
 }

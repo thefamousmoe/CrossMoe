@@ -55,6 +55,7 @@ constexpr ReaderStatusBarItem pickerItems[] = {
     ReaderStatusBarItem::TitleChapter,
     ReaderStatusBarItem::SessionWpm,
     ReaderStatusBarItem::BookWpm,
+    ReaderStatusBarItem::LoanDue,
     ReaderStatusBarItem::Empty,
 };
 
@@ -74,6 +75,8 @@ std::string itemLabel(const ReaderStatusBarItem item) {
       return tr(STR_STATUS_BAR_SESSION_WPM);
     case ReaderStatusBarItem::BookWpm:
       return tr(STR_STATUS_BAR_BOOK_WPM);
+    case ReaderStatusBarItem::LoanDue:
+      return tr(STR_STATUS_BAR_LOAN_DUE);
     case ReaderStatusBarItem::ChapterPageCount:
       return tr(STR_CHAPTER_PAGE_COUNT);
     case ReaderStatusBarItem::StablePageNumber:
@@ -377,6 +380,8 @@ void StatusBarSettingsActivity::openOptionPicker() {
   if (item <= SLOT_RIGHT_3) {
     for (const auto choice : pickerItems) {
       if (displayContext && !validDisplayStatusBarItemValue(static_cast<int>(choice), halClock.isAvailable())) continue;
+      // Loan Due follows Home's highlighted book, so only the Home bar offers it.
+      if (!displayContext && choice == ReaderStatusBarItem::LoanDue) continue;
       if ((choice == ReaderStatusBarItem::Clock || choice == ReaderStatusBarItem::Date) && !halClock.isAvailable())
         continue;
       if (currentItem == choice) currentIndex = static_cast<int>(options.size());

@@ -683,6 +683,10 @@ class CrossPointSettings : public PersistableStore<CrossPointSettings> {
   uint8_t swapLibraryFileBrowser = 0;
   // Lyra Carousel: side buttons move books, front Left/Right move the menu icons.
   uint8_t carouselSwapButtons = 0;
+  // Due date label on borrowed book covers; "Expired" shows either way.
+  uint8_t loanDueOnCovers = 1;
+  // Library: Search and Menu on the side buttons, Up and Down on the front.
+  uint8_t libraryMenuOnSide = 0;
   bool supportsLibraryFileBrowserSwap() const { return uiTheme == MINIMAL || uiTheme == DASHBOARD; }
   bool isLibraryFileBrowserSwapped() const { return supportsLibraryFileBrowserSwap() && swapLibraryFileBrowser; }
   // Recently Opened layout in Library; keep the original raw values for older settings.

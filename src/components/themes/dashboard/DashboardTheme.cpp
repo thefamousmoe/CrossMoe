@@ -26,6 +26,7 @@
 #include "activities/reader/BookStatsTracking.h"
 #include "activities/reader/GlobalReadingStats.h"
 #include "activities/reader/ReadingStatsUtils.h"
+#include "components/LoanBadge.h"
 #include "components/TouchRegistry.h"
 #include "components/UITheme.h"
 #include "components/UiAppHelpers.h"
@@ -219,6 +220,7 @@ void drawBookCover(const GfxRenderer& renderer, const Rect& coverRect, const Rec
   if (!hasCover) {
     drawMissingBookCover(renderer, coverRect, book);
   }
+  LoanBadge::draw(renderer, coverRect, book.path);
 }
 
 void drawRightAlignedText(const GfxRenderer& renderer, const int fontId, const Rect& bounds, const int y,

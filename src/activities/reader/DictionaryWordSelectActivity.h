@@ -8,9 +8,9 @@
 #include <string>
 #include <vector>
 
-#include "components/OptionPopup.h"
 #include "../Activity.h"
 #include "CrossPointSettings.h"
+#include "components/OptionPopup.h"
 #include "util/DictionaryLookupController.h"
 #include "util/WordSelectNavigator.h"
 #if CROSSINK_APP_CAP_TOUCH

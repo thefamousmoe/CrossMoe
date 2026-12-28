@@ -76,10 +76,23 @@ class CrossPointWebServer {
   // Get the port number
   uint16_t getPort() const { return port; }
 
+  // Where the web page puts an update before asking for it to be installed.
+  static constexpr const char* WEB_FIRMWARE_PATH = "/firmware-update.bin";
+  // Only the File Transfer screen can show the confirmation, so only it turns this on.
+  void allowFirmwareInstall() { firmwareInstallAllowed = true; }
+  // True once after the web page asked to install WEB_FIRMWARE_PATH.
+  bool takeFirmwareRequest() {
+    const bool requested = firmwareRequested;
+    firmwareRequested = false;
+    return requested;
+  }
+
  private:
   std::unique_ptr<WebServer> server = nullptr;
   std::unique_ptr<WebSocketsServer> wsServer = nullptr;
   bool running = false;
+  bool firmwareInstallAllowed = false;
+  bool firmwareRequested = false;
   bool apMode = false;  // true when running in AP mode, false for STA mode
   uint16_t port = 80;
   uint16_t wsPort = 81;  // WebSocket port
@@ -120,6 +133,7 @@ class CrossPointWebServer {
   void handleRename() const;
   void handleMove() const;
   void handleDelete() const;
+  void handleFirmwareInstall();
 
   // Settings handlers
   void handleSettingsPage() const;
@@ -131,6 +145,12 @@ class CrossPointWebServer {
   // Font management handlers
   void handleFontsPage() const;
   void handleBookmarksPage() const;
+  void handleLibraryPage() const;
+  void handleLibraryData() const;
+  void handleLibraryEdit();
+  void handleLibraryRemove();
+  void handleLibraryFields() const;
+  void handleLibraryFieldsSave();
   void handleBookmarkBooks() const;
   void handleBookmarkList() const;
   void handleBookmarkRename();

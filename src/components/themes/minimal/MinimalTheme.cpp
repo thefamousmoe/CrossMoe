@@ -23,6 +23,7 @@
 #include "activities/reader/BookReadingStats.h"
 #include "activities/reader/GlobalReadingStats.h"
 #include "activities/reader/ReadingStatsUtils.h"
+#include "components/LoanBadge.h"
 #include "components/TouchRegistry.h"
 #include "components/UIScale.h"
 #include "components/UITheme.h"
@@ -407,6 +408,7 @@ void drawBookCover(const GfxRenderer& renderer, const Rect& coverRect, const Rec
   if (!hasCover) {
     drawMissingBookCover(renderer, coverRect, book);
   }
+  LoanBadge::draw(renderer, coverRect, book.path);
 }
 }  // namespace
 

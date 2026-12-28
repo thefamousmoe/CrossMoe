@@ -1,0 +1,49 @@
+<div class="card">
+      <h2>Library</h2>
+      <p class="family-meta">Your books, as the reader's Library last listed them. Open Library on the reader once to add new uploads. Edits are saved on the reader; the book files are not changed.</p>
+      <div class="controls bar">
+        <input id="search" type="search" placeholder="Search title or author">
+        <label class="pair">Sort:
+          <select id="sort">
+            <option value="title">Title</option>
+            <option value="author">Author</option>
+            <option value="series">Series</option>
+            <option value="genre">Genre</option>
+            <option value="due">Due date</option>
+          </select>
+        </label>
+        <button type="button" class="btn" id="direction" title="Ascending" aria-label="Ascending">&#8593;</button>
+      </div>
+      <div class="controls bar filters">
+        <span>Filter:</span>
+        <select id="author" aria-label="Filter by author"></select>
+        <select id="genre" aria-label="Filter by genre"></select>
+        <select id="type" aria-label="Filter by file type"></select>
+        <select id="loan" aria-label="Filter by loan">
+          <option value="">Any loan</option>
+          <option value="borrowed">Borrowed</option>
+          <option value="expired">Expired</option>
+        </select>
+      </div>
+      <div class="controls">
+        <button type="button" class="btn" id="selectShown">Select all shown</button>
+      </div>
+      <div class="controls" id="bulk" hidden>
+        <strong id="pickedCount"></strong>
+        <select id="bulkField" aria-label="Field to change"></select>
+        <span id="bulkGenre" hidden></span>
+        <input id="bulkValue" maxlength="120" placeholder="New value (empty clears your change)">
+        <button type="button" class="btn" id="bulkApply">Change selected</button>
+        <button type="button" class="btn" id="clearPicked">Clear selection</button>
+      </div>
+      <details class="fields">
+        <summary>Fields</summary>
+        <p class="family-meta">Hidden fields are kept, just not shown on the reader. Removing a field you added hides its values here too.</p>
+        <div id="fieldList"></div>
+        <form id="addField" class="controls">
+          <input id="fieldName" maxlength="40" placeholder="New field name">
+          <button type="submit" class="btn">Add field</button>
+        </form>
+      </details>
+      <div id="books"><p class="empty">Loading...</p></div>
+    </div>

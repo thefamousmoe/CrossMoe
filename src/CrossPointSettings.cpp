@@ -27,8 +27,8 @@
 #include "util/FrontlightSchedule.h"
 #include "util/PluginLocations.h"
 #include "util/ReaderStatusBarJson.h"
-#include "util/TwoFingerSwipe.h"
 #include "util/SettingsKeep.h"
+#include "util/TwoFingerSwipe.h"
 
 bool CrossPointSettings::fadingFixSupported() {
   const auto board = BoardConfig::ACTIVE.board;
@@ -534,6 +534,7 @@ void CrossPointSettings::toJson(JsonDocument& doc) const {
   doc["libraryShowXtc"] = libraryShowXtc;
   doc["libraryShowTxt"] = libraryShowTxt;
   doc["libraryShowMarkdown"] = libraryShowMarkdown;
+  doc["libraryMenuOnSide"] = libraryMenuOnSide;
   doc["libraryHideFinishedBooks"] = libraryHideFinishedBooks;
 
   doc["disablePageTurnGestures"] = disablePageTurnGestures;
@@ -796,7 +797,7 @@ bool CrossPointSettings::fromJson(JsonVariantConst doc, bool importingCrossPoint
     }
     choice = static_cast<uint8_t>(stored);
   };
-  readLibraryChoice("librarySortMethod", librarySortMethod, 7);
+  readLibraryChoice("librarySortMethod", librarySortMethod, 8);
   readLibraryChoice("librarySortDescending", librarySortDescending, 2);
   readLibraryChoice("bookmarkSortOrder", bookmarkSortOrder, 4);
   readLibraryChoice("libraryListExpanded", libraryListExpanded, 2);
@@ -809,6 +810,7 @@ bool CrossPointSettings::fromJson(JsonVariantConst doc, bool importingCrossPoint
   readLibraryChoice("libraryShowXtc", libraryShowXtc, 2);
   readLibraryChoice("libraryShowTxt", libraryShowTxt, 2);
   readLibraryChoice("libraryShowMarkdown", libraryShowMarkdown, 2);
+  readLibraryChoice("libraryMenuOnSide", libraryMenuOnSide, 2);
   readLibraryChoice("libraryHideFinishedBooks", libraryHideFinishedBooks, 2);
 
   // Only the generic-file fallback imports CrossPoint's combined touch mode.

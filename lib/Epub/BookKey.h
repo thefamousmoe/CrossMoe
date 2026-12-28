@@ -27,4 +27,8 @@ bool hasSidecar(const std::string& bookPath);
 // wrapped by this device, or tampered.
 size_t read(const std::string& bookPath, uint8_t (&key)[MAX_KEY_LEN], int64_t* expiresAt);
 
+// Removes a deleted book's "<book>.key" and "<book>.rights" sidecars. Call
+// only after the book itself is gone.
+void removeSidecars(const std::string& bookPath);
+
 }  // namespace bookkey

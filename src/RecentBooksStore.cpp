@@ -1,5 +1,6 @@
 #include "RecentBooksStore.h"
 
+#include <BookOverrides.h>
 #include <Epub.h>
 #include <FsHelpers.h>
 #include <HalStorage.h>
@@ -67,9 +68,14 @@ bool RecentBooksStore::saveToFile() const {
   return PersistableStoreBase::writeDocToFileAtomically(getFilePath(), doc);
 }
 
-void RecentBooksStore::addOrUpdateBook(const std::string& path, const std::string& title, const std::string& author,
-                                       const std::string& coverBmpPath, const RecentBook::CoverState coverState) {
+void RecentBooksStore::addOrUpdateBook(const std::string& path, const std::string& bookTitle,
+                                       const std::string& bookAuthor, const std::string& coverBmpPath,
+                                       const RecentBook::CoverState coverState) {
   ensureLoaded();
+  library::BookOverride correction;
+  library::loadBookOverride(path, correction);
+  const std::string& title = correction.title.empty() ? bookTitle : correction.title;
+  const std::string& author = correction.author.empty() ? bookAuthor : correction.author;
 
   // No-op write suppression adapted from Sichroteph/YACP commit
   // 20af8aee8d3e1d560456753b08d1f52e5488621f (MIT), preserving CrossInk's
@@ -102,9 +108,13 @@ void RecentBooksStore::addOrUpdateBook(const std::string& path, const std::strin
   if (changed) saveToFile();
 }
 
-bool RecentBooksStore::updateBook(const std::string& path, const std::string& title, const std::string& author,
+bool RecentBooksStore::updateBook(const std::string& path, const std::string& bookTitle, const std::string& bookAuthor,
                                   const std::string& coverBmpPath, const RecentBook::CoverState coverState) {
   ensureLoaded();
+  library::BookOverride correction;
+  library::loadBookOverride(path, correction);
+  const std::string& title = correction.title.empty() ? bookTitle : correction.title;
+  const std::string& author = correction.author.empty() ? bookAuthor : correction.author;
 
   auto it =
       std::find_if(recentBooks.begin(), recentBooks.end(), [&](const RecentBook& book) { return book.path == path; });

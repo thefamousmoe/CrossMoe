@@ -1,5 +1,6 @@
 #include "LibrarySettingsActivity.h"
 
+#include <HalGPIO.h>
 #include <I18n.h>
 
 #include "components/TouchHeaderBackButton.h"
@@ -10,7 +11,9 @@ namespace fui = freeink::ui;
 
 namespace {
 constexpr fui::ActionId ACTION_ROW = 1;
-constexpr int ROW_COUNT = 10;
+// The last row swaps button places, which touch devices have no use for.
+constexpr int ROW_COUNT = 11;
+int rowCount() { return gpio.hasTouch() ? ROW_COUNT - 1 : ROW_COUNT; }
 }  // namespace
 
 LibrarySettingsActivity::LibrarySettingsActivity(GfxRenderer& renderer, MappedInputManager& mappedInput)
@@ -62,6 +65,9 @@ void LibrarySettingsActivity::toggle(const int row) {
     case 9:
       SETTINGS.libraryShowMarkdown = !SETTINGS.libraryShowMarkdown;
       break;
+    case 10:
+      SETTINGS.libraryMenuOnSide = !SETTINGS.libraryMenuOnSide;
+      break;
     default:
       return;
   }
@@ -71,7 +77,7 @@ void LibrarySettingsActivity::toggle(const int row) {
 
 void LibrarySettingsActivity::onRow(const fui::ActionEvent& event, void* user) {
   auto* self = static_cast<LibrarySettingsActivity*>(user);
-  if (event.value < 0 || event.value >= ROW_COUNT) return;
+  if (event.value < 0 || event.value >= rowCount()) return;
   self->selection = event.value;
   self->showSelection = false;
   self->topIndex = self->listNav.top;
@@ -110,8 +116,8 @@ void LibrarySettingsActivity::loop() {
     showSelection = false;
     listNav.top = topIndex;
     listNav.scrollBy(
-        swipe == MappedInputManager::SwipeDir::Up ? listNav.pageRowsFor(ROW_COUNT) : -listNav.pageRowsFor(ROW_COUNT),
-        ROW_COUNT);
+        swipe == MappedInputManager::SwipeDir::Up ? listNav.pageRowsFor(rowCount()) : -listNav.pageRowsFor(rowCount()),
+        rowCount());
     topIndex = listNav.top;
     requestUpdate();
     return;
@@ -121,7 +127,7 @@ void LibrarySettingsActivity::loop() {
       showSelection = true;
       listNav.selected = selection;
       listNav.top = topIndex;
-      listNav.follow(ROW_COUNT);
+      listNav.follow(rowCount());
       topIndex = listNav.top;
       requestUpdate();
       return;
@@ -129,12 +135,12 @@ void LibrarySettingsActivity::loop() {
     selection = next;
     listNav.selected = selection;
     listNav.top = topIndex;
-    listNav.follow(ROW_COUNT);
+    listNav.follow(rowCount());
     topIndex = listNav.top;
     requestUpdate();
   };
-  buttonNavigator.onNextRelease([&] { move(ButtonNavigator::nextIndex(selection, ROW_COUNT)); });
-  buttonNavigator.onPreviousRelease([&] { move(ButtonNavigator::previousIndex(selection, ROW_COUNT)); });
+  buttonNavigator.onNextRelease([&] { move(ButtonNavigator::nextIndex(selection, rowCount())); });
+  buttonNavigator.onPreviousRelease([&] { move(ButtonNavigator::previousIndex(selection, rowCount())); });
 }
 
 void LibrarySettingsActivity::screen(UiApp::ScreenType& screen, void* user) {
@@ -146,7 +152,7 @@ void LibrarySettingsActivity::provideRow(void*, const uint16_t row, fui::ListIte
       StrId::STR_LIBRARY_USE_METADATA,   StrId::STR_LIBRARY_LIST_VIEW, StrId::STR_LIBRARY_RECENTLY_OPENED_VIEW,
       StrId::STR_LIBRARY_FINISHED_BOOKS, StrId::STR_LIBRARY_SERIES,    StrId::STR_LIBRARY_GENRE,
       StrId::STR_LIBRARY_EPUBS,          StrId::STR_LIBRARY_XTC_XTCH,  StrId::STR_LIBRARY_TXT,
-      StrId::STR_LIBRARY_MARKDOWN};
+      StrId::STR_LIBRARY_MARKDOWN,       StrId::STR_LIBRARY_MENU_ON_SIDE};
   item.label = I18N.get(labels[row]);
   item.actionValue = static_cast<int16_t>(row);
   if (row == 1) {
@@ -186,6 +192,10 @@ void LibrarySettingsActivity::provideRow(void*, const uint16_t row, fui::ListIte
     case 9:
       item.toggleChecked = SETTINGS.libraryShowMarkdown;
       break;
+    case 10:
+      item.sectionHeading = tr(STR_CAT_CONTROLS);
+      item.toggleChecked = SETTINGS.libraryMenuOnSide;
+      break;
   }
 }
 
@@ -199,7 +209,7 @@ void LibrarySettingsActivity::buildScreen(UiApp::ScreenType& screen) {
   fui::ListProps props;
   props.rowProvider = &LibrarySettingsActivity::provideRow;
   props.rowProviderCtx = this;
-  props.count = ROW_COUNT;
+  props.count = rowCount();
   props.selectedIndex = showSelection ? selection : -1;
   props.action = ACTION_ROW;
   props.inputMask = fui::InputTouch;
@@ -214,7 +224,7 @@ void LibrarySettingsActivity::buildScreen(UiApp::ScreenType& screen) {
   props.rowStyles.active = props.rowStyles.selected;
   listNav.selected = showSelection ? selection : -1;
   listNav.top = topIndex;
-  listNav.syncToProps(screen.body(), props.rowHeight, props.rowGap, ROW_COUNT, props);
+  listNav.syncToProps(screen.body(), props.rowHeight, props.rowGap, rowCount(), props);
   topIndex = listNav.top;
   screen.list(props);
 }

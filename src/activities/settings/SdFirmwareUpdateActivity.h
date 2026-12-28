@@ -30,10 +30,14 @@ class SdFirmwareUpdateActivity : public Activity {
     FAILED,
   };
 
-  explicit SdFirmwareUpdateActivity(GfxRenderer& renderer, MappedInputManager& mappedInput, bool recoveryMode = false)
-      : Activity("SdFirmwareUpdate", renderer, mappedInput), recoveryMode(recoveryMode) {}
+  // A presetPath skips the file picker (File Transfer updates). The file is
+  // removed afterwards, whether or not it was installed.
+  explicit SdFirmwareUpdateActivity(GfxRenderer& renderer, MappedInputManager& mappedInput, bool recoveryMode = false,
+                                    const char* presetPath = nullptr)
+      : Activity("SdFirmwareUpdate", renderer, mappedInput), recoveryMode(recoveryMode), presetPath(presetPath) {}
 
   void onEnter() override;
+  void onExit() override;
   void loop() override;
   void render(RenderLock&&) override;
   bool preventAutoSleep() override { return state == State::UPDATING || state == State::VALIDATING; }
@@ -42,6 +46,8 @@ class SdFirmwareUpdateActivity : public Activity {
  private:
   State state = State::PICKING;
   bool recoveryMode = false;
+  const char* presetPath = nullptr;  // static storage
+  bool presetStarted = false;
 
   std::string firmwarePath;
   size_t firmwareSize = 0;

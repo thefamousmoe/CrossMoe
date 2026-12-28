@@ -166,7 +166,7 @@ class HalDisplay {
  private:
   void beginHardware();
   bool hardwareReady = false;
-  bool scrubPending = false;  // One-shot, set by scrubNextHalfRefresh()
+  bool scrubPending = false;         // One-shot, set by scrubNextHalfRefresh()
   bool scrubNextPaintArmed = false;  // One-shot, set by armScrubNextPaint()
 #if defined(FREEINK_DEVICE_X4PRO) && FREEINK_DEVICE_X4PRO && !defined(SIMULATOR)
   bool lastPaintWasPlainUi = false;

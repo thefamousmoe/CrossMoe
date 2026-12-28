@@ -43,8 +43,9 @@ std::unique_ptr<uint16_t[]> makeRowOrder(const BookmarkRecords& bookmarks, const
     LOG_ERR("BKS", "OOM: sorting %u bookmarks; showing custom order", static_cast<unsigned>(count));
     return nullptr;
   }
-  std::iota(order.get(), order.get() + count, static_cast<uint16_t>(0));
-  std::sort(order.get(), order.get() + count, [&bookmarks, sort](const uint16_t a, const uint16_t b) {
+  uint16_t* const rows = order.get();
+  std::iota(rows, rows + count, static_cast<uint16_t>(0));
+  std::sort(rows, rows + count, [&bookmarks, sort](const uint16_t a, const uint16_t b) {
     const Bookmark& left = bookmarks[a];
     const Bookmark& right = bookmarks[b];
     if (sort == Sort::BookOrder) {

@@ -25,7 +25,7 @@ constexpr int MAX_ZOOMED_EDGE = 6144;
 bool blackAndWhiteZoom() { return gpio.deviceIsX3(); }
 
 // The same update the reading page uses: only changed pixels are driven hard.
-void showBlackAndWhiteView(GfxRenderer& renderer) {
+void showBlackAndWhiteView(const GfxRenderer& renderer) {
   if (renderer.isDisplayInverted())
     renderer.displayBuffer(HalDisplay::FAST_REFRESH);
   else
@@ -200,11 +200,12 @@ void ImageZoomActivity::loop() {
     return;
   }
 
-  // Base step is two thirds of the screen; closer zoom levels take smaller
-  // steps so the view can be lined up more precisely (2x: half, 3x: 1/2.5, 4x: a third).
+  // Base step is two thirds of the screen's short side; closer zoom levels take
+  // smaller steps so the view can be lined up more precisely (2x: half of that,
+  // 3x: 1/2.5, 4x: a third). Both directions move the same distance.
   const int stepTenths = zoom >= 4 ? 30 : zoom == 3 ? 25 : zoom == 2 ? 20 : 10;
-  const int stepX = std::max(1, renderer.getScreenWidth() * 2 * 10 / (3 * stepTenths));
-  const int stepY = std::max(1, renderer.getScreenHeight() * 2 * 10 / (3 * stepTenths));
+  const int shortSide = std::min(renderer.getScreenWidth(), renderer.getScreenHeight());
+  const int step = std::max(1, shortSide * 2 * 10 / (3 * stepTenths));
 
   if (mappedInput.wasReleased(MappedInputManager::Button::Confirm)) {
     if (!canZoom()) return;
@@ -220,22 +221,22 @@ void ImageZoomActivity::loop() {
   int dx = 0;
   int dy = 0;
   if (mappedInput.wasReleased(MappedInputManager::Button::Left)) {
-    dx = -stepX;
+    dx = -step;
   } else if (mappedInput.wasReleased(MappedInputManager::Button::Right)) {
-    dx = stepX;
+    dx = step;
   }
   // One side-button press reports as both a direction (Up/Down) and a page turn
   // (PageBack/PageForward). In landscape those two mappings point opposite ways,
   // so read the direction first and use the page-turn mapping only as a fallback.
   if (mappedInput.wasReleased(MappedInputManager::Button::Up)) {
-    dy = -stepY;
+    dy = -step;
   } else if (mappedInput.wasReleased(MappedInputManager::Button::Down)) {
-    dy = stepY;
+    dy = step;
   } else if (dx == 0) {
     if (mappedInput.wasReleased(MappedInputManager::Button::PageBack)) {
-      dy = -stepY;
+      dy = -step;
     } else if (mappedInput.wasReleased(MappedInputManager::Button::PageForward)) {
-      dy = stepY;
+      dy = step;
     }
   }
   if (dx != 0 || dy != 0) {

@@ -6044,6 +6044,45 @@ function retryAllFailedUploads() {
   validateFile();
 }
 
+// Sends a .bin to the reader and asks it to install it. The reader shows its
+// own confirmation, so nothing is flashed from the browser alone.
+async function updateFirmware(input) {
+  const file = input.files[0];
+  input.value = "";
+  if (!file) return;
+  if (!file.name.toLowerCase().endsWith(".bin")) return alert("Choose a .bin firmware file.");
+  if (!confirm(`Send ${file.name} to the reader and install it?`)) return;
+
+  const button = document.getElementById("firmwareBtn");
+  const label = button.textContent;
+  button.disabled = true;
+  try {
+    // A leftover from an interrupted try would block the upload.
+    await fetch("/delete", { method: "POST", body: new URLSearchParams({ path: "/firmware-update.bin" }) });
+    await new Promise((resolve, reject) => {
+      const form = new FormData();
+      form.append("file", file, "firmware-update.bin");
+      const xhr = new XMLHttpRequest();
+      xhr.open("POST", "/upload?path=%2F", true);
+      xhr.upload.onprogress = (event) => {
+        if (event.lengthComputable) button.textContent = `Sending ${Math.round((event.loaded / event.total) * 100)}%`;
+      };
+      xhr.onload = () => (xhr.status === 200 ? resolve() : reject(new Error(xhr.responseText)));
+      xhr.onerror = () => reject(new Error("Lost the connection to the reader"));
+      xhr.send(form);
+    });
+    button.textContent = "Checking...";
+    const response = await fetch("/api/firmware/install", { method: "POST" });
+    if (!response.ok) throw new Error(await response.text());
+    alert("Now confirm the update on the reader. It restarts when it is done.");
+  } catch (error) {
+    alert("Update not started: " + error.message);
+  } finally {
+    button.disabled = false;
+    button.textContent = label;
+  }
+}
+
 const SAFE_FILE_NAME_PATTERN = /^(?!\.{1,2}$)[^"*:<>?\/\\|]+$/;
 const SAFE_FILE_NAME_RULE_MESSAGE = 'cannot contain " * : < > ? / \\ | and must not be . or ..';
 
@@ -6209,9 +6248,35 @@ async function loadMoveFolderOptions() {
     });
 }
 
+let moveItemsGlobal = [];
+
+// The row button moves every ticked file when its own row is one of them.
 function openMoveModal(name, path) {
-  document.getElementById("moveItemName").textContent = "📄 " + name;
-  document.getElementById("moveItemPath").value = path;
+  const selected = getSelectedItems();
+  openMoveModalForItems(selected.some((item) => item.path === path) ? selected : [{ name, path, isFolder: false }]);
+}
+
+function openMoveSelectedModal() {
+  const selected = getSelectedItems();
+  if (selected.length === 0) {
+    showWebAlert("Please select at least one file to move.");
+    return;
+  }
+  openMoveModalForItems(selected);
+}
+
+function openMoveModalForItems(items) {
+  // Folders cannot be moved. A book takes its .key and .rights with it.
+  const paths = new Set(items.map((item) => item.path));
+  moveItemsGlobal = items.filter(
+    (item) => !item.isFolder && !(/\.(key|rights)$/i.test(item.path) && paths.has(item.path.replace(/\.(key|rights)$/i, ""))),
+  );
+  if (moveItemsGlobal.length === 0) {
+    showWebAlert("Folders cannot be moved. Please select files.");
+    return;
+  }
+  document.getElementById("moveItemName").textContent =
+    moveItemsGlobal.length === 1 ? "📄 " + moveItemsGlobal[0].name : moveItemsGlobal.length + " files";
   document.getElementById("moveDestPath").value = currentPath === "/" ? "/" : currentPath;
   openWebModal("moveModal");
   loadMoveFolderOptions();
@@ -6224,38 +6289,49 @@ function closeMoveModal() {
   closeWebModal("moveModal");
 }
 
-function confirmMove() {
-  const path = document.getElementById("moveItemPath").value;
-  const destPath = normalizePath(document.getElementById("moveDestPath").value);
+function moveFileRequest(path, destPath) {
+  return new Promise((resolve, reject) => {
+    const formData = new FormData();
+    formData.append("path", path);
+    formData.append("dest", destPath);
+    const xhr = new XMLHttpRequest();
+    xhr.open("POST", "/move", true);
+    xhr.onload = () => (xhr.status === 200 ? resolve() : reject(new Error(xhr.responseText)));
+    xhr.onerror = () => reject(new Error("network error"));
+    xhr.send(formData);
+  });
+}
 
+// One at a time: the reader handles a single request at once.
+async function confirmMove() {
+  const destPath = normalizePath(document.getElementById("moveDestPath").value);
   if (!destPath) {
     showWebAlert("Please enter a destination folder.");
     return;
   }
 
-  const formData = new FormData();
-  formData.append("path", path);
-  formData.append("dest", destPath);
+  const items = moveItemsGlobal;
+  moveItemsGlobal = [];
+  closeMoveModal();
 
-  const xhr = new XMLHttpRequest();
-  xhr.open("POST", "/move", true);
-
-  xhr.onload = function () {
-    if (xhr.status === 200) {
-      window.location.reload();
-    } else {
-      showWebAlert("Failed to move: " + xhr.responseText);
+  const failed = [];
+  for (const item of items) {
+    try {
+      await moveFileRequest(item.path, destPath);
+    } catch (error) {
+      failed.push(item.name + ": " + error.message);
     }
-    closeMoveModal();
-  };
-
-  xhr.onerror = function () {
-    showWebAlert("Failed to move - network error");
-    closeMoveModal();
-  };
-
-  xhr.send(formData);
+  }
+  if (failed.length === 0) {
+    window.location.reload();
+  } else if (items.length > failed.length) {
+    showWebAlert("Moved " + (items.length - failed.length) + " of " + items.length + ". " + failed.join("; "));
+    hydrate();
+  } else {
+    showWebAlert("Failed to move " + failed.join("; "));
+  }
 }
+
 hydrate();
 
 loadPlugins("files");

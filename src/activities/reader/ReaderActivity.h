@@ -37,6 +37,7 @@ class ReaderActivity final : public Activity {
   void onGoToTxtReader(std::unique_ptr<Txt> txt);
   void onGoToBmpViewer(const std::string& path);
   void queueEpubOpenAlert(Epub::OpenFailure failure);
+  bool offerExpiredDelete();
 
   void onGoBack();
   int initialRefreshCountdown() const;

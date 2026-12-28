@@ -1,3 +1,4 @@
+#include "BookOverrides.h"
 #include "LibraryBuilder.h"
 
 #if defined(ARDUINO_ARCH_ESP32) && !defined(SIMULATOR)
@@ -623,6 +624,12 @@ bool findPrior(WalkState& st, const uint64_t pathHash, uint32_t& position, uint1
                     priorRecord.metadataStatus == expectedStatus &&
                     (!extractionExpected || st.previous->header().formatVersion >= 7);
   }
+  // The reader's own corrections win over the book. A corrected book is never
+  // copied from the previous index, so changing or clearing them takes effect.
+  BookOverride correction;
+  const bool corrected = loadBookOverride(fullPath, correction);
+  if (corrected) reuseMetadata = false;
+
   // A fold update invalidates derived sort keys, not the stored book metadata.
   const bool reuseSortKeys = reuseMetadata && st.previous->header().foldVersion == CLIX_FOLD_VERSION;
 
@@ -722,6 +729,25 @@ bool findPrior(WalkState& st, const uint64_t pathHash, uint32_t& position, uint1
   }
 
   if (titleFromBook || authorFromBook) st.enriched++;
+
+  if (corrected) {
+    if (!correction.title.empty()) {
+      title = correction.title;
+      titleFromBook = true;
+    }
+    if (!correction.author.empty()) {
+      author = correction.author;
+      authorFromBook = true;
+    }
+    if (!correction.series.empty() && correction.series != series) {
+      series = correction.series;
+      entry.seriesPosition = CLIX_UNKNOWN_SERIES_POSITION;
+    }
+    if (!correction.genre.empty()) genre = correction.genre;
+    // Marked so the next build reads the book's own values again instead of
+    // reusing these. FAILED is an existing status, so older firmware copes.
+    entry.record.metadataStatus = CLIX_METADATA_FAILED;
+  }
 
   // An absent author is a fact, not a gap to fill: the row joins the Unknown
   // group rather than borrowing a name from its surroundings.

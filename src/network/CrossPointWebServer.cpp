@@ -29,13 +29,18 @@
 #include <Epub.h>
 #include <FsHelpers.h>
 #include <HalGPIO.h>
+#include <HalPowerManager.h>
 #include <HalStorage.h>
+#include <LibraryBuilder.h>
+#include <LibraryFileTypes.h>
+#include <LibraryIndexFile.h>
 #include <Logging.h>
 #include <Memory.h>
 #include <WiFi.h>
 #include <ZipFile.h>
 #include <esp_efuse.h>
 #include <esp_efuse_table.h>
+#include <esp_ota_ops.h>
 
 #include <algorithm>
 #include <cctype>
@@ -46,6 +51,7 @@
 #include "AppVersion.h"
 #include "BookmarkSort.h"
 #include "BookmarkStore.h"
+#include "FirmwareFlasher.h"
 #include "CrossPointSettings.h"
 #include "FontInstaller.h"
 #include "OpdsServerStore.h"
@@ -55,12 +61,14 @@
 #include "SettingsList.h"
 #include "WebDAVHandler.h"
 #include "WifiCredentialStore.h"
+#include "activities/home/BookActions.h"
 #include "activities/boot_sleep/ImageFolderIndex.h"
 #include "components/HeaderDate.h"
 #include "html/BookmarksPageHtml.generated.h"
 #include "html/FilesPageHtml.generated.h"
 #include "html/FontsPageHtml.generated.h"
 #include "html/HomePageHtml.generated.h"
+#include "html/LibraryPageHtml.generated.h"
 #include "html/LogoPng.generated.h"
 #include "html/PluginHostJs.generated.h"
 #include "html/SettingsPageHtml.generated.h"
@@ -70,7 +78,9 @@
 #include "sync/SyncPending.h"
 #include "util/BookCacheUtils.h"
 #include "util/BookMoveUtils.h"
+#include "util/BookEdits.h"
 #include "util/FontFamilyLabel.h"
+#include "util/LoanInfo.h"
 #include "util/OpdsDownloadFolder.h"
 #include "util/PluginLocations.h"
 #include "util/ReaderStatusBarJson.h"
@@ -594,6 +604,10 @@ void CrossPointWebServer::begin() {
     if (!webtransfer::rejectMutationDuringWebSocketUpload(*server)) handleDelete();
   });
 
+  server->on("/api/firmware/install", HTTP_POST, [this] {
+    if (!webtransfer::rejectMutationDuringWebSocketUpload(*server)) handleFirmwareInstall();
+  });
+
   // Settings endpoints
   server->on("/settings", HTTP_GET, [this] { handleSettingsPage(); });
   server->on("/api/settings", HTTP_GET, [this] { handleGetSettings(); });
@@ -619,6 +633,18 @@ void CrossPointWebServer::begin() {
   });
 
   // Bookmark endpoints
+  server->on("/library", HTTP_GET, [this] { handleLibraryPage(); });
+  server->on("/api/library", HTTP_GET, [this] { handleLibraryData(); });
+  server->on("/api/library/fields", HTTP_GET, [this] { handleLibraryFields(); });
+  server->on("/api/library/fields", HTTP_POST, [this] {
+    if (!webtransfer::rejectMutationDuringWebSocketUpload(*server)) handleLibraryFieldsSave();
+  });
+  server->on("/api/library/edit", HTTP_POST, [this] {
+    if (!webtransfer::rejectMutationDuringWebSocketUpload(*server)) handleLibraryEdit();
+  });
+  server->on("/api/library/remove", HTTP_POST, [this] {
+    if (!webtransfer::rejectMutationDuringWebSocketUpload(*server)) handleLibraryRemove();
+  });
   server->on("/bookmarks", HTTP_GET, [this] { handleBookmarksPage(); });
   server->on("/api/bookmarks", HTTP_GET, [this] { handleBookmarkBooks(); });
   server->on("/api/bookmarks/list", HTTP_GET, [this] { handleBookmarkList(); });
@@ -1706,6 +1732,37 @@ void CrossPointWebServer::handleMove() const {
   }
 }
 
+// Checks the uploaded image, then leaves the flashing to the reader, which asks
+// for a button press first so nobody on the network can install by themselves.
+void CrossPointWebServer::handleFirmwareInstall() {
+  constexpr uint16_t MIN_BATTERY_PERCENT = 30;
+  if (!firmwareInstallAllowed) {
+    server->send(409, "text/plain", "Open File Transfer on the reader to install an update");
+    return;
+  }
+  uint16_t battery = 0;
+  if (!gpio.isUsbConnected() && powerManager.readBatteryPercentage(battery) && battery < MIN_BATTERY_PERCENT) {
+    LOG_ERR("WEB", "Update refused, battery at %u%%", static_cast<unsigned>(battery));
+    server->send(409, "text/plain", "Battery is below 30%. Charge the reader and try again");
+    return;
+  }
+  const esp_partition_t* destination = esp_ota_get_next_update_partition(nullptr);
+  if (!destination) {
+    LOG_ERR("WEB", "Update refused, no update partition");
+    server->send(500, "text/plain", "This reader has no room set aside for an update");
+    return;
+  }
+  const auto result = firmware_flash::validateImageFile(WEB_FIRMWARE_PATH, destination->size);
+  if (result != firmware_flash::Result::OK) {
+    LOG_ERR("WEB", "Update refused: %s", firmware_flash::resultName(result));
+    Storage.remove(WEB_FIRMWARE_PATH);
+    server->send(400, "text/plain", "That file is not a working update for this reader");
+    return;
+  }
+  firmwareRequested = true;
+  server->send(200, "text/plain", "OK");
+}
+
 void CrossPointWebServer::handleDelete() const {
   // To ensure backwards compatibility, plain `path` is mapped
   // to a single element JSON array.
@@ -1783,6 +1840,7 @@ void CrossPointWebServer::handleDelete() const {
       success = Storage.remove(itemPath.c_str());
       clearBookCache(itemPath.c_str());
       if (success) {
+        bookkey::removeSidecars(itemPath.c_str());
         SyncPending::removePath(std::string(itemPath.c_str()));
         BookSyncFile::onDeleted(std::string(itemPath.c_str()));
       }
@@ -1865,6 +1923,7 @@ void CrossPointWebServer::handleGetStatusBars() const {
   addOption(ReaderStatusBarItem::ChapterProgressPercentage, tr(STR_CHAPTER_PROGRESS_PERCENTAGE));
   addOption(ReaderStatusBarItem::TitleBook, combined(tr(STR_TITLE), tr(STR_BOOK)).c_str());
   addOption(ReaderStatusBarItem::TitleChapter, combined(tr(STR_TITLE), tr(STR_CHAPTER)).c_str());
+  addOption(ReaderStatusBarItem::LoanDue, tr(STR_STATUS_BAR_LOAN_DUE));
   addOption(ReaderStatusBarItem::Empty, tr(STR_STATUS_BAR_EMPTY));
 
   const auto addLabels = [&doc](const char* name, std::initializer_list<StrId> ids) {
@@ -2290,6 +2349,29 @@ bool openBookmarkRow(WebServer& server, JsonDocument& doc, BookmarkStore& store,
   return true;
 }
 
+// The book a Library request is about: an existing, unprotected book file.
+bool readLibraryBook(WebServer& server, JsonDocument& doc, std::string& path) {
+  if (!server.hasArg("plain")) {
+    server.send(400, "text/plain", "Missing JSON body");
+    return false;
+  }
+  const String body = server.arg("plain");
+  if (deserializeJson(doc, body)) {
+    server.send(400, "text/plain", "Invalid JSON");
+    return false;
+  }
+  const String requested = doc["path"] | "";
+  const String normalized = normalizeWebPath(requested);
+  if (normalized.isEmpty() || isProtectedPath(normalized) ||
+      protectedpaths::isSensitivePath(normalized.c_str(), true) ||
+      library::fileTypeFor(std::string(normalized.c_str())) == 0 || !Storage.exists(normalized.c_str())) {
+    server.send(404, "text/plain", "Book not found. Reload the page.");
+    return false;
+  }
+  path = normalized.c_str();
+  return true;
+}
+
 // Sends one file from inside an EPUB straight to the browser.
 class BookEntryOutput final : public Print {
  public:
@@ -2310,6 +2392,194 @@ class BookEntryOutput final : public Print {
   Print& out_;
 };
 }  // namespace
+
+void CrossPointWebServer::handleLibraryPage() const {
+  sendStaticContent(server.get(), LibraryPageHtml, sizeof(LibraryPageHtml), LibraryPageHtmlETag);
+}
+
+// Lists the books of the reader's Library index, one at a time, with any
+// corrections and due dates laid over them. Sorting and filtering happen in the
+// browser. The index is not rebuilt here: a scan needs more memory than is free
+// while Wi-Fi is up.
+void CrossPointWebServer::handleLibraryData() const {
+  auto index = makeUniqueNoThrow<library::LibraryIndexFile>();
+  auto folders = makeUniqueNoThrow<uint32_t[]>(library::LibraryIndexFile::FOLDER_CHECKPOINT_COUNT);
+  if (!index || !folders) {
+    LOG_ERR("WEB", "OOM: library list");
+    server->send(500, "text/plain", "The reader is low on memory. Restart File Transfer and try again.");
+    return;
+  }
+  uint16_t stride = 0;
+  const bool open = index->open(library::libraryIndexPath());
+  if (open && !index->buildFolderCheckpoints(folders.get(), stride)) {
+    LOG_ERR("WEB", "Cannot prepare library folder lookup");
+    server->send(500, "text/plain", "Could not read the library list");
+    return;
+  }
+  loaninfo::reset();  // a loan may have been renewed
+  library::FieldConfig fields;
+  library::loadFieldConfig(fields);
+
+  server->setContentLength(CONTENT_LENGTH_UNKNOWN);
+  server->send(200, "application/json", "");
+  WebJsonWriter json(*server);
+  json.append("[");
+  bool any = false;
+  std::string path;
+  std::string title;
+  std::string author;
+  std::string series;
+  std::string genre;
+  const uint16_t count = open ? index->bookCount() : 0;
+  for (uint16_t row = 0; row < count; ++row) {
+    library::ClixRecord record{};
+    const uint16_t ordinal = index->ordinalForRow(library::SortOrder::TitleAsc, row);
+    if (ordinal == UINT16_MAX || !index->readRecord(ordinal, record) ||
+        !index->readDisplayText(record, title, author) || !index->readPath(record, path, folders.get(), stride) ||
+        !index->readSeries(record, series) || !index->readGenre(record, genre)) {
+      LOG_ERR("WEB", "Cannot read library row %u", static_cast<unsigned>(row));
+      continue;
+    }
+    // The index can be older than the card.
+    if (!Storage.exists(path.c_str())) continue;
+    library::BookOverride correction;
+    if (library::loadBookOverride(path, correction)) {
+      if (!correction.title.empty()) title = correction.title;
+      if (!correction.author.empty()) author = correction.author;
+      if (!correction.series.empty()) series = correction.series;
+      if (!correction.genre.empty()) genre = correction.genre;
+    }
+    char due[48];
+    loaninfo::label(path, due, sizeof(due), true);
+    const int64_t dueAt = loaninfo::expiresAt(path);
+
+    if (any) json.append(",");
+    any = true;
+    json.append("{\"path\":");
+    json.appendJsonString(path.c_str());
+    json.append(",\"title\":");
+    json.appendJsonString(title.c_str());
+    json.append(",\"author\":");
+    json.appendJsonString(author.c_str());
+    json.append(",\"series\":");
+    json.appendJsonString(series.c_str());
+    json.append(",\"genre\":");
+    json.appendJsonString(genre.c_str());
+    json.append(",\"borrowedFrom\":");
+    json.appendJsonString(correction.borrowedFrom.c_str());
+    json.append(",\"custom\":{");
+    for (size_t i = 0; i < fields.custom.size(); ++i) {
+      if (i > 0) json.append(",");
+      json.appendJsonString(fields.custom[i].name.c_str());
+      json.append(":");
+      json.appendJsonString(correction.extraValue(fields.custom[i].name).c_str());
+    }
+    json.append("}");
+    json.append(",\"due\":");
+    json.appendJsonString(due);
+    json.append(",\"dueAt\":");
+    json.appendUnsigned(static_cast<unsigned long>(dueAt > 0 ? dueAt : 0));
+    json.append(loaninfo::expired(path) ? ",\"expired\":true}" : ",\"expired\":false}");
+    json.flush();
+    yield();
+  }
+  json.append("]");
+  json.flush();
+  server->sendContent("");
+}
+
+void CrossPointWebServer::handleLibraryFields() const {
+  library::FieldConfig fields;
+  library::loadFieldConfig(fields);
+  JsonDocument doc;
+  doc["hidden"]["author"] = fields.hideAuthor;
+  doc["hidden"]["series"] = fields.hideSeries;
+  doc["hidden"]["genre"] = fields.hideGenre;
+  doc["hidden"]["borrowedFrom"] = fields.hideBorrowedFrom;
+  JsonArray custom = doc["custom"].to<JsonArray>();
+  for (const auto& field : fields.custom) {
+    JsonObject item = custom.add<JsonObject>();
+    item["name"] = field.name;
+    item["hidden"] = field.hidden;
+  }
+  std::vector<std::string> genres;
+  library::loadGenreChoices(genres);
+  JsonArray genreList = doc["genres"].to<JsonArray>();
+  for (const auto& genre : genres) genreList.add(genre);
+  String body;
+  serializeJson(doc, body);
+  server->send(200, "application/json", body);
+}
+
+void CrossPointWebServer::handleLibraryFieldsSave() {
+  if (!server->hasArg("plain")) {
+    server->send(400, "text/plain", "Missing JSON body");
+    return;
+  }
+  const String body = server->arg("plain");
+  JsonDocument doc;
+  if (deserializeJson(doc, body)) {
+    server->send(400, "text/plain", "Invalid JSON");
+    return;
+  }
+  library::FieldConfig fields;
+  fields.hideAuthor = doc["hidden"]["author"] | false;
+  fields.hideSeries = doc["hidden"]["series"] | false;
+  fields.hideGenre = doc["hidden"]["genre"] | false;
+  fields.hideBorrowedFrom = doc["hidden"]["borrowedFrom"] | true;
+  for (const JsonVariantConst item : doc["custom"].as<JsonArrayConst>()) {
+    if (fields.custom.size() >= library::MAX_CUSTOM_FIELDS) break;
+    fields.custom.push_back({item["name"] | "", item["hidden"] | false});
+  }
+  if (!library::saveFieldConfig(fields)) {
+    server->send(500, "text/plain", "Could not save the fields");
+    return;
+  }
+  server->send(200, "text/plain", "OK");
+}
+
+void CrossPointWebServer::handleLibraryEdit() {
+  JsonDocument doc;
+  std::string path;
+  if (!readLibraryBook(*server, doc, path)) return;
+
+  library::BookOverride edit;
+  library::loadBookOverride(path, edit);
+  const auto take = [&doc](const char* key, std::string& field) {
+    if (doc[key].is<const char*>()) field = doc[key].as<const char*>();
+  };
+  take("title", edit.title);
+  take("author", edit.author);
+  take("series", edit.series);
+  take("genre", edit.genre);
+  take("borrowedFrom", edit.borrowedFrom);
+  library::FieldConfig fields;
+  library::loadFieldConfig(fields);
+  for (const auto& field : fields.custom) {
+    const JsonVariantConst value = doc["custom"][field.name.c_str()];
+    if (value.is<const char*>()) edit.setExtra(field.name, value.as<const char*>());
+  }
+  if (!bookedits::apply(path, edit)) {
+    server->send(500, "text/plain", "Could not save the change");
+    return;
+  }
+  server->send(200, "text/plain", "OK");
+}
+
+void CrossPointWebServer::handleLibraryRemove() {
+  JsonDocument doc;
+  std::string path;
+  if (!readLibraryBook(*server, doc, path)) return;
+
+  loaninfo::reset();
+  const bool removed =
+      loaninfo::expired(path) ? BookActions::deleteExpiredLoan(path) : BookActions::deleteFile(path);
+  if (!removed) {
+    server->send(500, "text/plain", "Could not remove the book");
+    return;
+  }
+  server->send(200, "text/plain", "OK");
+}
 
 void CrossPointWebServer::handleBookmarksPage() const {
   sendStaticContent(server.get(), BookmarksPageHtml, sizeof(BookmarksPageHtml), BookmarksPageHtmlETag);

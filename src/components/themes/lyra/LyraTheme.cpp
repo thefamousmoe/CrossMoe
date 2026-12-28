@@ -16,6 +16,7 @@
 #include "DeviceCapabilities.h"
 #include "RecentBooksStore.h"
 #include "activities/reader/BookReadingStats.h"
+#include "components/LoanBadge.h"
 #include "components/TouchRegistry.h"
 #include "components/UITheme.h"
 #include "components/UiAppHelpers.h"
@@ -550,6 +551,10 @@ void LyraTheme::drawRecentBookCover(GfxRenderer& renderer, Rect rect, const std:
                           2 * LyraMetrics::values.homeCoverHeight / 3, true);
         drawLucideIcon(renderer, icon_book_open_32, tileX + hPaddingInSelection + 24, tileY + hPaddingInSelection + 24);
       }
+      LoanBadge::draw(renderer,
+                      Rect{tileX + hPaddingInSelection, tileY + hPaddingInSelection, coverWidth,
+                           LyraMetrics::values.homeCoverHeight},
+                      book.path);
 
       coverBufferStored = storeCoverBuffer();
       coverRendered = coverBufferStored;  // Only consider it rendered if we successfully stored the buffer

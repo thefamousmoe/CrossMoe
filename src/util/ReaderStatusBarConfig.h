@@ -28,6 +28,7 @@ enum class ReaderStatusBarItem : uint8_t {
   ChapterProgressPercentage,
   SessionWpm,
   BookWpm,
+  LoanDue,  // CrossMoe: a borrowed book's due date
   Count,
 };
 
@@ -103,7 +104,8 @@ constexpr bool validDisplayStatusBarItemValue(const int value, const bool clockA
   return value == static_cast<int>(ReaderStatusBarItem::Empty) ||
          (clockAvailable && (value == static_cast<int>(ReaderStatusBarItem::Clock) ||
                              value == static_cast<int>(ReaderStatusBarItem::Date))) ||
-         value == static_cast<int>(ReaderStatusBarItem::Battery);
+         value == static_cast<int>(ReaderStatusBarItem::Battery) ||
+         value == static_cast<int>(ReaderStatusBarItem::LoanDue);
 }
 
 struct DisplayStatusBarConfig {

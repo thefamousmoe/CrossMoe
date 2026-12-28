@@ -535,10 +535,9 @@ bool BookmarkStore::hasBookmarkForPage(uint16_t spineIndex, float pageProgress, 
 }
 
 uint32_t BookmarkStore::sortBits() const {
-  for (const Bookmark& bookmark : bookmarks) {
-    if (bookmark.timestamp & BOOKMARK_SORT_MASK) return bookmark.timestamp & BOOKMARK_SORT_MASK;
-  }
-  return 0;
+  const auto sorted = std::find_if(bookmarks.begin(), bookmarks.end(),
+                                   [](const Bookmark& b) { return (b.timestamp & BOOKMARK_SORT_MASK) != 0; });
+  return sorted == bookmarks.end() ? 0 : sorted->timestamp & BOOKMARK_SORT_MASK;
 }
 
 uint8_t BookmarkStore::sortOrder(const uint8_t fallback) const {

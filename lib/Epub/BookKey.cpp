@@ -133,8 +133,9 @@ bool hasSidecar(const std::string& bookPath) {
   return Storage.exists(path.c_str()) || (Storage.exists(bookPath.c_str()) && isWrappedKeyFile(path + ".old"));
 }
 
-bool moveFile(const std::string& from, const std::string& to) {
-  std::lock_guard<std::mutex> guard(keyLock);
+namespace {
+
+bool moveBookAndKey(const std::string& from, const std::string& to) {
   if (!FilePublication::recover()) return false;
   if (Storage.exists(to.c_str())) return false;
   const bool keyed = hasSidecar(from);
@@ -174,6 +175,37 @@ bool moveFile(const std::string& from, const std::string& to) {
   }
   if (!Storage.remove(src.c_str())) LOG_ERR("BKEY", "Could not clean old key: %s", src.c_str());
   return true;
+}
+
+}  // namespace
+
+bool moveFile(const std::string& from, const std::string& to) {
+  std::lock_guard<std::mutex> guard(keyLock);
+  if (!moveBookAndKey(from, to)) return false;
+  // The license goes along. The reader does not need it to open the book, so
+  // failing here is logged and the move still counts.
+  const std::string license = from + ".rights";
+  if (FsHelpers::hasEpubExtension(from) && Storage.exists(license.c_str()) &&
+      !Storage.rename(license.c_str(), (to + ".rights").c_str())) {
+    LOG_ERR("BKEY", "Could not move license: %s", license.c_str());
+  }
+  return true;
+}
+
+void removeSidecars(const std::string& bookPath) {
+  std::lock_guard<std::mutex> guard(keyLock);
+  if (!FsHelpers::hasEpubExtension(bookPath)) return;
+  const std::string key = keyPath(bookPath);
+  // ".old" may be a file of the user's own: only remove it if it is a key.
+  const std::string old = key + ".old";
+  if (Storage.exists(old.c_str()) && isWrappedKeyFile(old) && !Storage.remove(old.c_str())) {
+    LOG_ERR("BKEY", "Could not remove: %s", old.c_str());
+  }
+  for (const std::string& path : {key, bookPath + ".rights"}) {
+    if (Storage.exists(path.c_str()) && !Storage.remove(path.c_str())) {
+      LOG_ERR("BKEY", "Could not remove: %s", path.c_str());
+    }
+  }
 }
 
 size_t read(const std::string& bookPath, uint8_t (&key)[MAX_KEY_LEN], int64_t* expiresAt) {
