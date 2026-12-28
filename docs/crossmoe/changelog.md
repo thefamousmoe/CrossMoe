@@ -6,7 +6,7 @@ CrossMoe is a fork of [CrossInk](https://github.com/uxjulia/CrossInk), which bui
 
 ## New in 1.4.0-rc.1 (release candidate)
 
-**Borrowed books**
+**Borrowed books** (needs the Protected Content plugin)
 - The due date shows on Home, in the Library and in the reader menu.
 - An expired loan can be removed from the reader in one step. This does not return it early: do that in the Libby app.
 

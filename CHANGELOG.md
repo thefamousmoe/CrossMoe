@@ -2,6 +2,8 @@ For a shorter version with pictures, see [docs/crossmoe/changelog.md](docs/cross
 
 ## [CrossMoe 1.4.0-rc.1] - 2026-12-28
 
+Borrowed library books need the **Protected Content** plugin; the due dates and expired-book options only apply to books opened with it.
+
 ### Added
 
 - Edit Details: press Select on a Library book and choose Edit to fix its title, author, series or genre, or note who you borrowed it from. The book file is not changed.
