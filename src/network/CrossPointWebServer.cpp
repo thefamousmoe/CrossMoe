@@ -709,7 +709,7 @@ void CrossPointWebServer::begin() {
 
   // Show the correct IP based on network mode
   const String ipAddr = apMode ? WiFi.softAPIP().toString() : WiFi.localIP().toString();
-  LOG_DBG("WEB", "[MEM] Free heap after server.begin(): %d bytes", ESP.getFreeHeap());
+  LOG_INF("WEB", "[MEM] after server.begin(): free=%u maxAlloc=%u", ESP.getFreeHeap(), ESP.getMaxAllocHeap());
 }
 
 bool CrossPointWebServer::dropUploadIfCancelled() const {
@@ -721,6 +721,7 @@ bool CrossPointWebServer::dropUploadIfCancelled() const {
 void CrossPointWebServer::abortUpload(UploadState& state, const char* error) const {
   state.success = false;
   state.bufferPos = 0;
+  state.buffer.reset();
   if (state.file) {
     if (!state.file.close()) LOG_ERR("WEB", "Could not close incomplete HTTP upload");
     if (!Storage.remove(HTTP_STAGE)) LOG_ERR("WEB", "Could not remove incomplete HTTP upload");
@@ -731,6 +732,7 @@ void CrossPointWebServer::abortUpload(UploadState& state, const char* error) con
 
 void CrossPointWebServer::abortFontUpload() {
   fontUpload.bufferPos = 0;
+  fontUpload.buffer.reset();
   if (fontUpload.file && !fontUpload.file.close()) LOG_ERR("WEB", "Could not close incomplete font upload");
   if (!fontUpload.stagePath.empty() && !Storage.remove(fontUpload.stagePath.c_str()))
     LOG_ERR("WEB", "Could not remove incomplete font upload");
@@ -1264,7 +1266,7 @@ static unsigned long uploadStartTime = 0;
 
 static bool flushUploadBuffer(CrossPointWebServer::UploadState& state) {
   if (state.bufferPos > 0 && state.file) {
-    if (!FsHelpers::writeAndCheckpoint(state.file, state.buffer.data(), state.bufferPos)) {
+    if (!FsHelpers::writeAndCheckpoint(state.file, state.buffer.get(), state.bufferPos)) {
       LOG_DBG("WEB", "[UPLOAD] Buffer flush failed or checkpoint failed");
       state.bufferPos = 0;
       return false;
@@ -1337,11 +1339,20 @@ void CrossPointWebServer::handleUpload(UploadState& state) const {
       return;
     }
 
+    // 4 KB, too large for the stack. Freed when the upload ends or aborts.
+    state.buffer = makeUniqueNoThrow<uint8_t[]>(UploadState::UPLOAD_BUFFER_SIZE);
+    if (!state.buffer) {
+      LOG_ERR("WEB", "OOM: upload buffer, free=%u maxAlloc=%u", ESP.getFreeHeap(), ESP.getMaxAllocHeap());
+      state.error = "Not enough memory for the upload";
+      return;
+    }
+
     // Open file for writing - this can be slow due to FAT cluster allocation
     sdFontSystem.markRegistryDirtyForPath(filePath.c_str());
     if (!(FilePublication::prepare() && Storage.openFileForWrite("WEB", HTTP_STAGE, state.file))) {
       state.error = "Failed to create file on SD card";
       LOG_DBG("WEB", "[UPLOAD] FAILED to create file: %s", filePath.c_str());
+      state.buffer.reset();
       return;
     }
 
@@ -1360,7 +1371,7 @@ void CrossPointWebServer::handleUpload(UploadState& state) const {
         const size_t space = UploadState::UPLOAD_BUFFER_SIZE - state.bufferPos;
         const size_t toCopy = (remaining < space) ? remaining : space;
 
-        memcpy(state.buffer.data() + state.bufferPos, data, toCopy);
+        memcpy(state.buffer.get() + state.bufferPos, data, toCopy);
         state.bufferPos += toCopy;
         data += toCopy;
         remaining -= toCopy;
@@ -1394,6 +1405,7 @@ void CrossPointWebServer::handleUpload(UploadState& state) const {
         abortUpload(state, "Failed to write final data to SD card");
         return;
       }
+      state.buffer.reset();
       String destination = state.path;
       if (!destination.endsWith("/")) destination += "/";
       destination += state.fileName;
@@ -3383,6 +3395,7 @@ void CrossPointWebServer::handleFontUploadData() {
       fontUpload.errorStatus = 0;
       fontUpload.bytesWritten = 0;
       fontUpload.bufferPos = 0;
+      fontUpload.buffer.reset();
 
       if (webtransfer::isWebSocketUploadInProgress()) {
         fontUpload.errorStatus = 423;
@@ -3404,6 +3417,12 @@ void CrossPointWebServer::handleFontUploadData() {
         break;
       }
 
+      // 4 KB, too large for the stack. Freed when the upload ends or aborts.
+      fontUpload.buffer = makeUniqueNoThrow<uint8_t[]>(FontUploadState::BUFFER_SIZE);
+      if (!fontUpload.buffer) {
+        LOG_ERR("WEB", "OOM: font upload buffer");
+        break;
+      }
       fontUpload.familyName = family.c_str();
 
       // Create a temporary FontInstaller for directory creation
@@ -3459,13 +3478,13 @@ void CrossPointWebServer::handleFontUploadData() {
       while (remaining > 0) {
         size_t space = FontUploadState::BUFFER_SIZE - fontUpload.bufferPos;
         size_t chunk = (remaining < space) ? remaining : space;
-        memcpy(fontUpload.buffer.data() + fontUpload.bufferPos, src, chunk);
+        memcpy(fontUpload.buffer.get() + fontUpload.bufferPos, src, chunk);
         fontUpload.bufferPos += chunk;
         src += chunk;
         remaining -= chunk;
 
         if (fontUpload.bufferPos >= FontUploadState::BUFFER_SIZE) {
-          if (!FsHelpers::writeAndCheckpoint(fontUpload.file, fontUpload.buffer.data(), fontUpload.bufferPos)) {
+          if (!FsHelpers::writeAndCheckpoint(fontUpload.file, fontUpload.buffer.get(), fontUpload.bufferPos)) {
             abortFontUpload();
             break;
           }
@@ -3489,11 +3508,12 @@ void CrossPointWebServer::handleFontUploadData() {
       // Flush remaining buffer
       if (fontUpload.valid && fontUpload.bufferPos > 0) {
         fontUpload.valid =
-            FsHelpers::writeAndCheckpoint(fontUpload.file, fontUpload.buffer.data(), fontUpload.bufferPos);
+            FsHelpers::writeAndCheckpoint(fontUpload.file, fontUpload.buffer.get(), fontUpload.bufferPos);
         fontUpload.bytesWritten += fontUpload.bufferPos;
         fontUpload.bufferPos = 0;
       }
       if (fontUpload.bytesWritten + fontUpload.bufferPos != upload.totalSize) fontUpload.valid = false;
+      fontUpload.buffer.reset();
       if (fontUpload.file.isOpen()) {
         fontUpload.valid = fontUpload.file.sync() && fontUpload.valid;
         fontUpload.valid = fontUpload.file.close() && fontUpload.valid;

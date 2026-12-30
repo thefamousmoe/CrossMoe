@@ -77,7 +77,7 @@ void OpdsServerListActivity::loop() {
   if (TouchHeaderBackButton::wasTapped(mappedInput, renderer) ||
       mappedInput.wasPressed(MappedInputManager::Button::Back)) {
     if (pickerMode) {
-      activityManager.goToFileTransfer();
+      activityManager.goToFileTransfer({}, true);
     } else {
       finish();
     }

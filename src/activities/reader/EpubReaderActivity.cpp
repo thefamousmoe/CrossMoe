@@ -3296,6 +3296,10 @@ void EpubReaderActivity::openReaderMenu() {
       return;
     }
     if (const auto* clipping = std::get_if<ClippingJumpResult>(&result.data)) {
+      {
+        RenderLock lock(*this);
+        armJumpReturn(true);  // before a re-layout drops the section
+      }
       applyOrientation(clipping->orientation);
       if (clipping->settingsChanged) {
         ensureReaderSdFontLoaded(renderer, epub.get());
@@ -4064,7 +4068,7 @@ void EpubReaderActivity::loop() {
         mappedInput.getHeldTime() >= ReaderUtils::GO_HOME_MS) {
       deferredJumpReturn = false;  // a long Back keeps its usual meaning
     } else {
-      returnFromJump();
+      backFromJump();
       return;
     }
   }
@@ -4399,7 +4403,7 @@ void EpubReaderActivity::loop() {
     // Still on (or still opening) the page a Bookmarks/Chapters/Go to % jump
     // landed on: go back. Turning the page there clears jumpReturn (pageTurn()).
     if (jumpReturnShowing()) {
-      returnFromJump();
+      backFromJump();
       return;
     }
     if (spotReturnBackIgnored()) {
@@ -4712,6 +4716,8 @@ void EpubReaderActivity::jumpToStablePage(const uint32_t page) {
 void EpubReaderActivity::handleClippingJump(const ClippingJumpResult& clipping) {
   clearPendingManualPageTurns();
   RenderLock lock(*this);
+  armJumpReturn(true);
+  jumpClippingRecord = static_cast<int16_t>(clipping.clippingIndex);
   clearFootnotePreviewState();
   currentSpineIndex = clipping.spineIndex;
   pendingPageJump = clipping.page;
@@ -5566,21 +5572,7 @@ void EpubReaderActivity::onReaderMenuConfirm(EpubReaderMenuAction action, const 
       break;
     }
     case EpubReaderMenuAction::VIEW_CLIPPINGS: {
-      pauseReadingPaceTimer("clipping_list");
-      startActivityForResult(std::make_unique<EpubReaderClippingListActivity>(renderer, mappedInput),
-                             [this, returnToReaderMenu](const ActivityResult& result) {
-                               if (!result.isCancelled) {
-                                 const auto& clipping = std::get<ClippingJumpResult>(result.data);
-                                 handleClippingJump(clipping);
-                               } else {
-                                 resumeReadingPaceTimer("clipping_list_cancel");
-                                 if (returnToReaderMenu) {
-                                   openReaderMenu();
-                                   return;
-                                 }
-                               }
-                               requestUpdate();
-                             });
+      openClippingList(returnToReaderMenu);
       break;
     }
     case EpubReaderMenuAction::DELETE_BOOKMARKS: {
@@ -6442,6 +6434,13 @@ void EpubReaderActivity::executeReaderQuickAction(CrossPointSettings::LONG_PRESS
         onReaderMenuConfirm(EpubReaderMenuAction::VIEW_BOOKMARKS);
       }
       break;
+    case CrossPointSettings::LONG_MENU_VIEW_CLIPPINGS:
+      if (epub) {
+        mappedInput.suppressNextConfirmRelease();
+        suppressPowerShortcutRelease();
+        onReaderMenuConfirm(EpubReaderMenuAction::VIEW_CLIPPINGS);
+      }
+      break;
     case CrossPointSettings::LONG_MENU_LIBRARY:
       activityManager.goToLibrary();
       break;
@@ -6494,6 +6493,9 @@ bool EpubReaderActivity::handleShortcutAction(const uint8_t rawAction) {
       return true;
     case CrossPointSettings::SHORT_PWRBTN::VIEW_BOOKMARKS:
       executeReaderQuickAction(CrossPointSettings::LONG_MENU_VIEW_BOOKMARKS);
+      return true;
+    case CrossPointSettings::SHORT_PWRBTN::VIEW_CLIPPINGS:
+      executeReaderQuickAction(CrossPointSettings::LONG_MENU_VIEW_CLIPPINGS);
       return true;
     case CrossPointSettings::SHORT_PWRBTN::SEARCH_BOOK:
       executeReaderQuickAction(CrossPointSettings::LONG_MENU_SEARCH_BOOK);
@@ -6608,6 +6610,9 @@ bool EpubReaderActivity::handleShortcutAction(const CrossPointSettings::SHORT_PW
       return true;
     case CrossPointSettings::SHORT_PWRBTN::VIEW_BOOKMARKS:
       executeReaderQuickAction(CrossPointSettings::LONG_MENU_VIEW_BOOKMARKS);
+      return true;
+    case CrossPointSettings::SHORT_PWRBTN::VIEW_CLIPPINGS:
+      executeReaderQuickAction(CrossPointSettings::LONG_MENU_VIEW_CLIPPINGS);
       return true;
     case CrossPointSettings::SHORT_PWRBTN::SEARCH_BOOK:
       executeReaderQuickAction(CrossPointSettings::LONG_MENU_SEARCH_BOOK);
@@ -6920,7 +6925,47 @@ void EpubReaderActivity::returnToReadingSpot(const ReadingSpot& spot) {
   }
 }
 
-void EpubReaderActivity::armJumpReturn() {
+void EpubReaderActivity::backFromJump() {
+  if (!jumpFromClippings) {
+    returnFromJump();
+    return;
+  }
+  deferredJumpReturn = false;
+  openClippingList(false, jumpClippingRecord);
+}
+
+void EpubReaderActivity::openClippingList(const bool returnToReaderMenu, const int selectedRecord) {
+  auto clippingList = makeUniqueNoThrow<EpubReaderClippingListActivity>(renderer, mappedInput, selectedRecord);
+  if (!clippingList) {
+    LOG_ERR("ERS", "OOM: clipping list activity (%u bytes)",
+            static_cast<unsigned>(sizeof(EpubReaderClippingListActivity)));
+    requestUpdate();
+    return;
+  }
+  // Reopened from a landed page: closing the list goes back to where the jump started.
+  const bool reopened = selectedRecord >= 0;
+  pauseReadingPaceTimer("clipping_list");
+  startActivityForResult(std::move(clippingList), [this, returnToReaderMenu, reopened](const ActivityResult& result) {
+    if (!result.isCancelled) {
+      const auto& clipping = std::get<ClippingJumpResult>(result.data);
+      handleClippingJump(clipping);
+    } else {
+      resumeReadingPaceTimer("clipping_list_cancel");
+      if (reopened && jumpReturnShowing()) {
+        returnFromJump();
+        return;
+      }
+      if (returnToReaderMenu) {
+        openReaderMenu();
+        return;
+      }
+    }
+    requestUpdate();
+  });
+}
+
+void EpubReaderActivity::armJumpReturn(const bool fromClippings) {
+  jumpFromClippings = fromClippings;
   // Called just before a jump moves the reader. Only the most recent jump is
   // kept: a second jump from the landing page still returns to the first spot.
   if (jumpReturnShowing()) return;
@@ -7371,6 +7416,9 @@ bool EpubReaderActivity::executeShortPowerButtonAction() {
     case CrossPointSettings::SHORT_PWRBTN::VIEW_BOOKMARKS:
       executeReaderQuickAction(CrossPointSettings::LONG_MENU_VIEW_BOOKMARKS);
       return true;
+    case CrossPointSettings::SHORT_PWRBTN::VIEW_CLIPPINGS:
+      executeReaderQuickAction(CrossPointSettings::LONG_MENU_VIEW_CLIPPINGS);
+      return true;
     case CrossPointSettings::SHORT_PWRBTN::SEARCH_BOOK:
       executeReaderQuickAction(CrossPointSettings::LONG_MENU_SEARCH_BOOK);
       return true;
@@ -7498,6 +7546,9 @@ bool EpubReaderActivity::executeLongPowerButtonAction() {
       return true;
     case CrossPointSettings::SHORT_PWRBTN::VIEW_BOOKMARKS:
       executeReaderQuickAction(CrossPointSettings::LONG_MENU_VIEW_BOOKMARKS);
+      return true;
+    case CrossPointSettings::SHORT_PWRBTN::VIEW_CLIPPINGS:
+      executeReaderQuickAction(CrossPointSettings::LONG_MENU_VIEW_CLIPPINGS);
       return true;
     case CrossPointSettings::SHORT_PWRBTN::SEARCH_BOOK:
       executeReaderQuickAction(CrossPointSettings::LONG_MENU_SEARCH_BOOK);

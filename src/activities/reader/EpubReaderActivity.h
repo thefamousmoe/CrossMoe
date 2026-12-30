@@ -329,6 +329,8 @@ class EpubReaderActivity final : public Activity {
   // Where the reader was before a Bookmarks, Chapters or Go to % jump. Until
   // the next page turn (see pageTurn()), Back returns here.
   ReadingSpot jumpReturn;
+  bool jumpFromClippings = false;
+  int16_t jumpClippingRecord = -1;
   bool deferredJumpReturn = false;  // Back pressed while the page was still being built
   bool deferredSearchBack = false;  // Back pressed on a search match while its page was still being built
   // Set while returning to a saved spot (search start, jump return) until that
@@ -673,7 +675,11 @@ class EpubReaderActivity final : public Activity {
   void returnToSearchOrigin();
   void captureReadingSpot(ReadingSpot& spot) const;
   void returnToReadingSpot(const ReadingSpot& spot);
-  void armJumpReturn();
+  void armJumpReturn(bool fromClippings = false);
+  // Short Back on a page a jump landed on: the clippings list again after a
+  // clipping jump, otherwise straight to the page the jump started on.
+  void backFromJump();
+  void openClippingList(bool returnToReaderMenu, int selectedRecord = -1);
   void returnFromJump();
   bool jumpReturnShowing() const;
   void jumpToSearchResult(const BookmarkResult& match, const std::string& text);

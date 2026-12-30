@@ -60,6 +60,7 @@ inline bool isPowerButtonActionAvailableOutsideReader(const CrossPointSettings::
     case CrossPointSettings::SHORT_PWRBTN::SEARCH_BOOK:
     case CrossPointSettings::SHORT_PWRBTN::TOGGLE_AUTO_ROTATE:
     case CrossPointSettings::SHORT_PWRBTN::VIEW_BOOKMARKS:
+    case CrossPointSettings::SHORT_PWRBTN::VIEW_CLIPPINGS:
     case CrossPointSettings::SHORT_PWRBTN::SHORT_PWRBTN_COUNT:
     default:
       return false;

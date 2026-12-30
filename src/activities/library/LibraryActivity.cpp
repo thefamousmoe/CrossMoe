@@ -764,12 +764,13 @@ void LibraryActivity::openReadOrDelete(const int row) {
     promptDeleteExpiredLoan(book);
     return;
   }
-  static constexpr StrId choices[] = {StrId::STR_READ, StrId::STR_BOOK_EDIT, StrId::STR_DELETE};
-  const char* options[] = {I18N.get(choices[0]), I18N.get(choices[1]), I18N.get(choices[2])};
-  actionPopup.show(book.title.c_str(), options, 3, 0, [this, row, book](const int selected) {
+  static constexpr StrId choices[] = {StrId::STR_READ, StrId::STR_BOOK_EDIT, StrId::STR_DELETE, StrId::STR_MORE};
+  const char* options[] = {I18N.get(choices[0]), I18N.get(choices[1]), I18N.get(choices[2]), I18N.get(choices[3])};
+  actionPopup.show(book.title.c_str(), options, 4, 0, [this, row, book](const int selected) {
     if (selected == 0) openBook(row);
     if (selected == 1) openEditDetails(row);
     if (selected == 2) promptDeleteBook(book);
+    if (selected == 3) showBookActionMenu(row, mappedInput.isPressed(MappedInputManager::Button::Confirm));
   });
   requestUpdate();
 }
@@ -778,14 +779,12 @@ void LibraryActivity::openMenu() {
   if (selecting) return openSelectionMenu();
   // Search has its own front button, so Sort takes its place in the menu.
   static constexpr StrId choices[] = {StrId::STR_LIBRARY_SORT_BY, StrId::STR_LIBRARY_FILTER,
-                                      StrId::STR_LIBRARY_SELECT_BOOKS, StrId::STR_SETTINGS_SHORT,
-                                      StrId::STR_LIBRARY_RESCAN};
-  actionPopup.show(StrId::STR_MENU, choices, 5, 0, [this](const int selected) {
+                                      StrId::STR_SETTINGS_SHORT, StrId::STR_LIBRARY_RESCAN};
+  actionPopup.show(StrId::STR_MENU, choices, 4, 0, [this](const int selected) {
     if (selected == 0) openSortPicker();
     if (selected == 1) openFilterMenu();
-    if (selected == 2) startSelecting();
-    if (selected == 3) openSettings();
-    if (selected == 4) refreshLibrary();
+    if (selected == 2) openSettings();
+    if (selected == 3) refreshLibrary();
   });
   requestUpdate();
 }
@@ -840,9 +839,12 @@ void LibraryActivity::openSelectionMenu() {
 
   const bool any = !marked.empty();
   std::vector<std::string> options;
-  options.reserve(fields.size() + 2);
+  options.reserve(fields.size() + 5);
   if (any) {
     for (const auto& field : fields) options.push_back(field.label);
+    options.emplace_back(tr(STR_MARK_FINISHED));
+    options.emplace_back(tr(STR_MARK_UNFINISHED));
+    options.emplace_back(tr(STR_DELETE));
   }
   options.emplace_back(tr(STR_LIBRARY_SELECT_ALL));
   options.emplace_back(tr(STR_LIBRARY_DONE_SELECTING));
@@ -856,7 +858,11 @@ void LibraryActivity::openSelectionMenu() {
                        } else {
                          typeBulkValue(field.label, field.member, field.member ? std::string() : field.label);
                        }
-                     } else if (selected == count) {
+                     } else if (any && selected < count + 2) {
+                       markSelected(selected == count);
+                     } else if (any && selected == count + 2) {
+                       promptDeleteSelected();
+                     } else if (selected == (any ? count + 3 : 0)) {
                        RecentBook book;
                        for (int row = 0; row < rowCount() && marked.size() < MAX_MARKED; row++) {
                          if (readBook(row, book) && !isMarked(book.path)) marked.push_back(book.path);
@@ -867,6 +873,48 @@ void LibraryActivity::openSelectionMenu() {
                      }
                    });
   requestUpdate();
+}
+
+void LibraryActivity::markSelected(const bool finished) {
+  BookActions::drawToast(renderer, tr(STR_LOADING));
+  int failed = 0;
+  for (const auto& path : marked) {
+    if (BookActions::isBookCompleted(path) == finished) continue;
+    bool completed = false;
+    if (!BookActions::toggleBookCompleted(path, std::string(), completed)) failed++;
+  }
+  if (failed > 0) LOG_ERR("LIB", "Could not mark %d books", failed);
+  LOG_INF("LIB", "Marked %u books %s", static_cast<unsigned>(marked.size() - failed),
+          finished ? "finished" : "unfinished");
+  finishedCache.clear();
+  stopSelecting();
+  reloadAfterBookAction();
+}
+
+void LibraryActivity::promptDeleteSelected() {
+  char body[64];
+  snprintf(body, sizeof(body), tr(STR_LIBRARY_DELETE_COUNT), static_cast<int>(marked.size()));
+  auto handler = [this](const ActivityResult& result) {
+    if (result.isCancelled) return;  // the books stay selected
+    BookActions::drawToast(renderer, tr(STR_LOADING));
+    int deleted = 0;
+    for (const auto& path : marked) {
+      // An expired loan keeps its bookmarks, the same as removing it on its own.
+      if (loaninfo::expired(path)) {
+        if (BookActions::deleteExpiredLoan(path)) deleted++;
+      } else if (BookActions::deleteFile(path)) {
+        RECENT_BOOKS.removeByPath(path);
+        deleted++;
+      }
+    }
+    LOG_INF("LIB", "Deleted %d of %u books", deleted, static_cast<unsigned>(marked.size()));
+    // The card changed, so a cancelled scan must not keep showing these books.
+    scanCancelledThisVisit = false;
+    stopSelecting();
+    reloadAfterBookAction();
+  };
+  openDialog(makeUniqueNoThrow<ConfirmationActivity>(renderer, mappedInput, tr(STR_DELETE_ITEM_CONFIRM), body),
+             std::move(handler));
 }
 
 void LibraryActivity::openBulkGenre() {
@@ -1283,10 +1331,13 @@ void LibraryActivity::handleInput(const LibraryInputBuffer::Event& input) {
   if (input.type == Type::ConfirmLongPress) {
     pendingInput.clear();
     ignoreConfirmRelease = mappedInput.isPressed(MappedInputManager::Button::Confirm);
-    if (selection >= CONTROL_COUNT && rowCount() > 0)
-      showBookActionMenu(selection - CONTROL_COUNT, ignoreConfirmRelease);
-    else
+    if (selection >= CONTROL_COUNT && rowCount() > 0) {
+      const int bookRow = selection - CONTROL_COUNT;
+      if (!selecting) startSelecting();
+      toggleMarked(bookRow);
+    } else {
       activateControl(selection);
+    }
     return;
   }
   if (uiReady &&
@@ -1919,9 +1970,14 @@ void LibraryActivity::buildGrid(UiApp::ScreenType& screen) {
     renderer.maskRoundedRectOutsideCorners(x, y, coverWidth, coverHeight, GRID_COVER_CORNER_RADIUS, Color::White);
     renderer.drawRoundedRect(x, y, coverWidth, coverHeight, 2, GRID_COVER_CORNER_RADIUS, true);
     if (available) LoanBadge::draw(renderer, Rect{x, y, coverWidth, coverHeight}, rowScratch.path);
-    if (available && selecting && isMarked(rowScratch.path)) {
-      renderer.fillRoundedRect(x + 4, y + 4, 24, 24, 4, Color::Black);
-      renderer.drawRoundedRect(x + 8, y + 8, 16, 16, 2, 2, false);
+    if (available && selecting) {
+      if (isMarked(rowScratch.path)) {
+        renderer.fillRoundedRect(x + 4, y + 4, 24, 24, 4, Color::Black);
+        renderer.drawRoundedRect(x + 8, y + 8, 16, 16, 2, 2, false);
+      } else {
+        renderer.fillRoundedRect(x + 4, y + 4, 24, 24, 4, Color::White);
+        renderer.drawRoundedRect(x + 8, y + 8, 16, 16, 2, 2, true);
+      }
     }
     if (row == selectedRow) {
       renderer.drawRoundedRect(x - GRID_SELECTION_PADDING, y - GRID_SELECTION_PADDING,

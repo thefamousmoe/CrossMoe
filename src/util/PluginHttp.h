@@ -78,6 +78,10 @@ bool validHeaders(const Headers& headers);
 // (repeated handshakes permanently fragment the heap); pass nullptr to use a
 // per-call stack client.
 
+// Why the last request() returned -1, with the heap at that moment. Short on
+// purpose: a plugin job result holds under 192 bytes.
+const char* lastRequestFailure();
+
 // Collects one checked DRAM buffer, capped at maxResponse. Returns HTTP status
 // (including OAuth polling's 4xx bodies), or -1 on OOM, truncation, or transport failure.
 // responseHeaders (optional) receives the response headers in receive order,
@@ -87,10 +91,12 @@ int request(freeink::SecureHttpClient* session, const std::string& url, const st
             Headers* responseHeaders = nullptr, const std::function<bool()>& shouldAbort = nullptr,
             uint32_t timeoutMs = 30000);
 
-// Same request, body streamed to a file on SD instead of DRAM.
+// Same request, body streamed to a file on SD instead of DRAM. A failure also
+// sets lastRequestFailure().
 int requestToFile(freeink::SecureHttpClient* session, const std::string& url, const std::string& method,
                   const std::string& body, const Headers& headers, const char* destPath, size_t maxResponse,
-                  const std::function<bool()>& shouldAbort = nullptr, uint32_t timeoutMs = 30000);
+                  const std::function<bool()>& shouldAbort = nullptr, uint32_t timeoutMs = 30000,
+                  Headers* responseHeaders = nullptr);
 
 // Password-grant token mint: runs the (already-substituted) auth request and
 // extracts the token at `tokenPath` from a 2xx JSON response.

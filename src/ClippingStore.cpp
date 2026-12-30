@@ -68,6 +68,23 @@ std::string syncPathForStore(const std::string& storePath) {
   return std::string("/.crosspoint/clipping-sync") + storePath.substr(storePath.find_last_of('/'));
 }
 
+constexpr char SORT_DIR[] = "/.crosspoint/clipping-sort";
+
+std::string sortPathForStore(const std::string& storePath) {
+  return std::string(SORT_DIR) + storePath.substr(storePath.find_last_of('/'));
+}
+
+// The sort choice follows its book when the book is renamed or moved.
+void moveSortChoice(const std::string& fromStorePath, const std::string& toStorePath) {
+  const std::string from = sortPathForStore(fromStorePath);
+  const std::string to = sortPathForStore(toStorePath);
+  if (from == to) return;
+  if (Storage.exists(to.c_str())) Storage.remove(to.c_str());
+  if (Storage.exists(from.c_str()) && !Storage.rename(from.c_str(), to.c_str())) {
+    LOG_ERR("CLIP", "Failed to move clipping sort choice: %s", from.c_str());
+  }
+}
+
 void copyBounded(char* dst, const size_t dstSize, const char* src) {
   if (dstSize == 0) return;
   if (!src) src = "";
@@ -332,6 +349,20 @@ bool ClippingStore::removeClippingAt(const size_t index) {
   }
   pendingSync.mark(bookFilePath, SyncPending::CLIPPINGS_BIT);
   return true;
+}
+
+bool ClippingStore::sortedByPosition() const {
+  return !storeFilePath.empty() && Storage.exists(sortPathForStore(storeFilePath).c_str());
+}
+
+bool ClippingStore::setSortedByPosition(const bool byPosition) {
+  if (!loaded || storeFilePath.empty()) return false;
+  const std::string path = sortPathForStore(storeFilePath);
+  if (!byPosition) return !Storage.exists(path.c_str()) || Storage.remove(path.c_str());
+  Storage.mkdir(SORT_DIR);
+  FsFile f;
+  if (!Storage.openFileForWrite("CLIP", path, f)) return false;
+  return f.close();
 }
 
 const Clipping* ClippingStore::clippingAt(const size_t index) const {
@@ -1059,6 +1090,8 @@ void ClippingStore::deleteForFilePath(const std::string& filePath, const std::st
   if (Storage.exists(path.c_str())) {
     Storage.remove(path.c_str());
   }
+  const std::string sortPath = sortPathForStore(path);
+  if (Storage.exists(sortPath.c_str())) Storage.remove(sortPath.c_str());
 }
 
 bool ClippingStore::migrateForFilePath(const std::string& oldFilePath, const std::string& newFilePath,
@@ -1112,6 +1145,7 @@ bool ClippingStore::migrateForFilePath(const std::string& oldFilePath, const std
     }
     return false;
   }
+  moveSortChoice(oldStorePath, newStorePath);
   if (hasDestination && Storage.exists(backupPath.c_str())) {
     Storage.remove(backupPath.c_str());
   }
@@ -1203,6 +1237,7 @@ bool ClippingStore::beginRenameMigration(const std::string& oldFilePath, const s
 bool ClippingStore::commitRenameMigration(RenameMigration& migration) {
   if (!migration.active) return true;
   SyncFiles::removeAll(syncPathForStore(migration.sourcePath).c_str());
+  moveSortChoice(migration.sourcePath, migration.destinationPath);
   bool ok = true;
   if (Storage.exists(migration.sourcePath.c_str()) && !Storage.remove(migration.sourcePath.c_str())) {
     LOG_ERR("CLIP", "Failed to delete renamed clipping source: %s", migration.sourcePath.c_str());

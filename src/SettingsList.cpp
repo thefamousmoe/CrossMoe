@@ -345,6 +345,10 @@ void forEachBaseSetting(SettingVisitor visitor, void* context) {
   add(SettingInfo::Enum(StrId::STR_FILE_BROWSER_DISPLAY, &CrossPointSettings::fileBrowserDisplay,
                         {StrId::STR_FILE_BROWSER_DISPLAY_1_LINE, StrId::STR_FILE_BROWSER_DISPLAY_2_LINES},
                         "fileBrowserDisplay", StrId::STR_CAT_SYSTEM));
+  add(SettingInfo::Enum(StrId::STR_FILE_TRANSFER_DEFAULT, &CrossPointSettings::fileTransferDefault,
+                        {StrId::STR_ASK_EVERY_TIME_OPT, StrId::STR_JOIN_NETWORK, StrId::STR_CALIBRE_WIRELESS,
+                         StrId::STR_CREATE_HOTSPOT},
+                        "fileTransferDefault", StrId::STR_CAT_SYSTEM));
   add(SettingInfo::Toggle(StrId::STR_REMOVE_READ_FROM_RECENTS, &CrossPointSettings::removeReadBooksFromRecents,
                           "removeReadBooksFromRecents", StrId::STR_CAT_SYSTEM));
   add(SettingInfo::Toggle(StrId::STR_MOVE_FINISHED_TO_READ, &CrossPointSettings::moveFinishedToReadFolder,

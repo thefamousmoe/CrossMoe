@@ -119,7 +119,7 @@ class LibraryActivity final : public Activity {
   static constexpr int MAX_LOAN_ROWS = 48;
   uint16_t loanOrdinals[MAX_LOAN_ROWS]{};
   uint16_t loanRows = 0;
-  // Select Books mode: changing one field on several at once.
+  // Multi-select (long-press Select on a book): changing one field on several at once.
   static constexpr size_t MAX_MARKED = 50;
   bool selecting = false;
   std::vector<std::string> marked;
@@ -193,6 +193,8 @@ class LibraryActivity final : public Activity {
   void toggleMarked(int row);
   void openSelectionMenu();
   void openBulkGenre();
+  void markSelected(bool finished);
+  void promptDeleteSelected();
   void typeBulkValue(const std::string& label, std::string library::BookOverride::* member, const std::string& custom);
   void applyBulk(std::string library::BookOverride::* member, const std::string& custom, const std::string& value);
   void latchInput();

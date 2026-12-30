@@ -526,6 +526,8 @@ inline uint8_t shortcutRawValue(const ShortcutOptionCatalog catalog, const Cross
           return LongPress::LONG_MENU_TOGGLE_AUTO_ROTATE;
         case Action::VIEW_BOOKMARKS:
           return LongPress::LONG_MENU_VIEW_BOOKMARKS;
+        case Action::VIEW_CLIPPINGS:
+          return LongPress::LONG_MENU_VIEW_CLIPPINGS;
         case Action::PAGE_TURN:
         case Action::PREVIOUS_PAGE:
         case Action::NEARBY_POSITION_SYNC:
@@ -1169,7 +1171,7 @@ inline std::vector<SettingInfo> buildDisplaySleepSettingsList(const std::vector<
 
 inline std::vector<SettingInfo> buildSystemSettingsParentList(const std::vector<SettingInfo>& allSettings) {
   std::vector<SettingInfo> systemSettings;
-  systemSettings.reserve(12);
+  systemSettings.reserve(13);
   systemSettings.push_back(SettingInfo::Submenu(StrId::STR_SYSTEM_DEVICE, SettingAction::SystemDevice));
   systemSettings.push_back(SettingInfo::Submenu(StrId::STR_SYSTEM_FILES_CACHE, SettingAction::SystemFilesCache));
   systemSettings.push_back(SettingInfo::Submenu(StrId::STR_READING_STATS, SettingAction::SystemReadingStats));
@@ -1178,6 +1180,7 @@ inline std::vector<SettingInfo> buildSystemSettingsParentList(const std::vector<
     systemSettings.push_back(
         SettingInfo::Action(StrId::STR_PREPARE_BOOKS_CHARGING, SettingAction::PrepareBooksCharging));
   systemSettings.push_back(SettingInfo::Action(StrId::STR_WIFI_NETWORKS, SettingAction::Network));
+  addSettingByName(systemSettings, allSettings, StrId::STR_FILE_TRANSFER_DEFAULT);
   systemSettings.push_back(SettingInfo::Action(StrId::STR_SYNC_SERVER, SettingAction::KOReaderSync));
   systemSettings.push_back(SettingInfo::Action(StrId::STR_OPDS_SERVERS, SettingAction::OPDSBrowser));
   systemSettings.push_back(SettingInfo::Action(StrId::STR_PLUGINS, SettingAction::Plugins));

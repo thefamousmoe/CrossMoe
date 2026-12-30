@@ -1,5 +1,29 @@
 For a shorter version with pictures, see [docs/crossmoe/changelog.md](docs/crossmoe/changelog.md).
 
+## [CrossMoe 1.4.0-rc.3] - 2026-12-30
+
+### Added
+
+- An open clipping has a Menu button with Go To Clipping and Delete. The front Left and Right buttons now do the same as the side buttons.
+- After going to a clipping, Back returns to the clippings list, and Back again returns to the page you were reading. Hold Back to skip straight to it. Turning the page stays where you are.
+- The clippings list can be sorted by place in the book. Hold Select on a clipping and pick Sort; each book remembers its choice. The sort idea and approach come from [bisbille's fork](https://github.com/bisbille/CrossInk/commit/b9ca7ba).
+- With a clipping open, the side buttons carry on into the next or previous clipping.
+- View Clippings can be put in Quick Actions or assigned to a button.
+- File Transfer Default under Settings > System: File Transfer can go straight to Join a Network, Calibre Wireless or Create Hotspot. "Ask every time" is the default. To get the menu while it is still joining a network, press Back.
+
+### Changed
+
+- Holding Select on a clipping in the list now opens Delete and Sort, and Delete asks before it deletes.
+- The reader keeps more memory free during File Transfer and plugin sign-in, which should make "out of memory" failures less likely.
+- Library: hold Select on a book to start selecting several. That book is ticked, Select ticks or unticks others, Menu changes a field on all of them, and Back stops. This replaces Menu > Select Books.
+- While selecting, Menu can also mark the ticked books as finished or unfinished, or delete them after you confirm.
+- The options that holding Select used to open (mark finished, delete cache, reading stats and so on) are now under Select > More.
+- Library grid view shows an empty box on every book while you are selecting.
+
+### Fixed
+
+- Automatic fetching of a book sent from Common Stacks could fail with "/api/relay 502" because the reader ran out of memory holding the library server's reply. The reply now goes to the SD card. If a fetch still fails, the error says why and how much memory was free.
+
 ## [CrossMoe 1.4.0-rc.1] - 2026-12-28
 
 Borrowed library books need the **Protected Content** plugin; the due dates and expired-book options only apply to books opened with it.

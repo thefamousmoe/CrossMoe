@@ -4,6 +4,20 @@ CrossMoe is a fork of [CrossInk](https://github.com/uxjulia/CrossInk), which bui
 
 *The X3 screens here are illustrations drawn from the firmware's layout, fonts and logo, not photos. The web pictures are the real web page filled with made-up books and bookmarks.*
 
+## New in 1.4.0-rc.3 (release candidate)
+
+**Clippings**
+- An open clipping has a Menu button with Go To Clipping and Delete, and Back brings you back to the list.
+- Sort the list by place in the book, and step to the next or previous clipping with the side buttons.
+- View Clippings can go in Quick Actions or on a button.
+
+**Library and File Transfer**
+- Hold Select on a book to select several, then change a field, mark them finished or delete them.
+- File Transfer Default (Settings > System) goes straight to Wi-Fi, Calibre or hotspot.
+
+**Fixed**
+- Fetching a book sent from Common Stacks no longer runs out of memory.
+
 ## New in 1.4.0-rc.1 (release candidate)
 
 **Borrowed books** (needs the Protected Content plugin)

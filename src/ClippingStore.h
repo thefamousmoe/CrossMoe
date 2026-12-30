@@ -175,6 +175,10 @@ class ClippingStore {
                         uint16_t paragraphIndex, const std::string& text, uint16_t tableSelection,
                         uint32_t layoutSignature, uint32_t sourceStart = UINT32_MAX, uint32_t sourceEnd = UINT32_MAX);
   bool removeClippingAt(size_t index);
+  // This book's list order. Book order is remembered by a marker file, so the
+  // clipping file format is unchanged.
+  bool sortedByPosition() const;
+  bool setSortedByPosition(bool byPosition);
   bool saveToFile();
   void clearAll();
 

@@ -251,21 +251,35 @@ void CrossPointWebServer::handleRelay() {
   LOG_DBG("WEB", "Relay TLS start: heap %u, max block %u: %s", (unsigned)ESP.getFreeHeap(),
           (unsigned)ESP.getMaxAllocHeap(), url.c_str());
 
-  // One bounded body buffer; larger payloads use /api/fetch. This task is
+  // The reply goes to the SD card, not DRAM: with TLS up there is often no
+  // contiguous block left for it. Larger payloads use /api/fetch. This task is
   // subscribed to the task WDT for the whole web-server session, so feed it
   // while a slow peer keeps the request waiting.
   static constexpr size_t RELAY_BODY_LIMIT = 32 * 1024;
-  String respBody;
+  static constexpr char RELAY_REPLY_PATH[] = "/.crosspoint/relay-reply.tmp";
+  // The reply can carry provider tokens, so it never outlives this request.
+  ScopedCleanup removeReply{[] {
+    if (Storage.exists(RELAY_REPLY_PATH)) Storage.remove(RELAY_REPLY_PATH);
+  }};
   pluginhttp::Headers respHeaders;
-  const int status =
-      pluginhttp::request(nullptr, url, method, body, headers, respBody, RELAY_BODY_LIMIT, &respHeaders, [] {
+  const int status = pluginhttp::requestToFile(
+      nullptr, url, method, body, headers, RELAY_REPLY_PATH, RELAY_BODY_LIMIT,
+      [] {
         resetTaskWatchdogIfSubscribed();
         return false;  // timeout is enforced by the shared transport
-      });
-  // Transport failure, a truncated body, or one over the cap / out of memory
-  // (the reason is logged by pluginhttp).
+      },
+      30000, &respHeaders);
+  // Transport failure, a truncated body, one over the cap, or an SD error.
   if (status < 0) {
-    server->send(502, "application/json", "{\"error\":\"relay failed; large bodies need /api/fetch\"}");
+    char error[96];
+    snprintf(error, sizeof(error), "{\"error\":\"relay: %s\"}", pluginhttp::lastRequestFailure());
+    server->send(502, "application/json", error);
+    return;
+  }
+  HalFile reply;
+  if (!Storage.openFileForRead("WEB", RELAY_REPLY_PATH, reply)) {
+    LOG_ERR("WEB", "Relay reply unreadable");
+    server->send(500, "application/json", "{\"error\":\"relay: SD read failed\"}");
     return;
   }
 
@@ -280,7 +294,10 @@ void CrossPointWebServer::handleRelay() {
   serializeJson(headersDoc, headersJson);
   server->sendHeader("X-Relay-Status", String(status));
   server->sendHeader("X-Relay-Headers", headersJson);
-  server->send(200, "application/octet-stream", respBody);
+  server->setContentLength(reply.size());
+  server->send(200, "application/octet-stream", "");
+  streamFileToClient(reply);
+  reply.close();
 }
 
 // Upstream browser-plugin crypto operations, including Protected Content.

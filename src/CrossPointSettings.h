@@ -260,6 +260,14 @@ class CrossPointSettings : public PersistableStore<CrossPointSettings> {
     REFRESH_FREQUENCY_COUNT
   };
 
+  enum FILE_TRANSFER_DEFAULT {
+    FILE_TRANSFER_DEFAULT_ASK = 0,
+    FILE_TRANSFER_DEFAULT_JOIN = 1,
+    FILE_TRANSFER_DEFAULT_CALIBRE = 2,
+    FILE_TRANSFER_DEFAULT_HOTSPOT = 3,
+    FILE_TRANSFER_DEFAULT_COUNT
+  };
+
   enum FILE_BROWSER_DISPLAY {
     FILE_BROWSER_DISPLAY_1_LINE = 0,
     FILE_BROWSER_DISPLAY_2_LINES = 1,
@@ -321,6 +329,8 @@ class CrossPointSettings : public PersistableStore<CrossPointSettings> {
     TOGGLE_AUTO_ROTATE = 43,
     // Open the book's bookmark list (EPUB reader only).
     VIEW_BOOKMARKS = 44,
+    // Open the book's clipping list (EPUB reader only).
+    VIEW_CLIPPINGS = 45,
     SHORT_PWRBTN_COUNT
   };
 
@@ -466,6 +476,7 @@ class CrossPointSettings : public PersistableStore<CrossPointSettings> {
     LONG_MENU_SEARCH_BOOK = 31,
     LONG_MENU_TOGGLE_AUTO_ROTATE = 32,
     LONG_MENU_VIEW_BOOKMARKS = 33,
+    LONG_MENU_VIEW_CLIPPINGS = 34,
     LONG_PRESS_MENU_ACTION_COUNT
   };
 
@@ -738,6 +749,8 @@ class CrossPointSettings : public PersistableStore<CrossPointSettings> {
   uint8_t hideFileExtension = 0;
   // File browser display row style (0 = one-line theme list, 1 = two-line compact display)
   uint8_t fileBrowserDisplay = FILE_BROWSER_DISPLAY_1_LINE;
+  // Mode File Transfer starts in (ASK = show the mode menu)
+  uint8_t fileTransferDefault = FILE_TRANSFER_DEFAULT_ASK;
   // Remove a book from the Recent Books list when its End-of-Book screen is reached (0 = off, 1 = on)
   uint8_t removeReadBooksFromRecents = 0;
   // Move epub to /Read/ folder on SD card when marked as finished (0 = disabled, 1 = enabled)

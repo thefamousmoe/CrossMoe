@@ -1002,8 +1002,9 @@ void ActivityManager::replaceActivity(std::unique_ptr<Activity>&& newActivity) {
   }
 }
 
-void ActivityManager::goToFileTransfer(std::string returnBookPath) {
-  replaceActivity(std::make_unique<CrossPointWebServerActivity>(renderer, mappedInput, std::move(returnBookPath)));
+void ActivityManager::goToFileTransfer(std::string returnBookPath, const bool showMenu) {
+  replaceActivity(
+      std::make_unique<CrossPointWebServerActivity>(renderer, mappedInput, std::move(returnBookPath), showMenu));
 }
 
 bool ActivityManager::goToNearbyBookSend(std::string path, const bool returnToReader) {

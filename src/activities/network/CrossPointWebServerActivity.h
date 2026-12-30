@@ -33,6 +33,7 @@ class CrossPointWebServerActivity final : public Activity {
   WebServerActivityState state = WebServerActivityState::MODE_SELECTION;
   std::string returnBookPath;
   bool hasInitialNetworkMode = false;
+  bool showMenu = false;  // skip the File Transfer Default setting
   NetworkMode initialNetworkMode = NetworkMode::JOIN_NETWORK;
   bool networkBootReady = false;
 
@@ -76,8 +77,10 @@ class CrossPointWebServerActivity final : public Activity {
 
  public:
   explicit CrossPointWebServerActivity(GfxRenderer& renderer, MappedInputManager& mappedInput,
-                                       std::string returnBookPath = {})
-      : Activity("CrossPointWebServer", renderer, mappedInput), returnBookPath(std::move(returnBookPath)) {}
+                                       std::string returnBookPath = {}, bool showMenu = false)
+      : Activity("CrossPointWebServer", renderer, mappedInput),
+        returnBookPath(std::move(returnBookPath)),
+        showMenu(showMenu) {}
   CrossPointWebServerActivity(GfxRenderer& renderer, MappedInputManager& mappedInput, NetworkMode initialNetworkMode,
                               std::string returnBookPath = {}, bool networkBootReady = false)
       : Activity("CrossPointWebServer", renderer, mappedInput),

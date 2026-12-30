@@ -21,11 +21,11 @@ constexpr const char* SHORTCUT_KEYS[] = {
 constexpr char SLOTS_KEY[] = "quickActionSlots";
 
 bool isOwnShortcut(const int value) {
-  return value >= CrossPointSettings::ZOOM_IMAGE && value <= CrossPointSettings::VIEW_BOOKMARKS;
+  return value >= CrossPointSettings::ZOOM_IMAGE && value <= CrossPointSettings::VIEW_CLIPPINGS;
 }
 
 bool isOwnLongMenu(const int value) {
-  return value >= CrossPointSettings::LONG_MENU_ZOOM_IMAGE && value <= CrossPointSettings::LONG_MENU_VIEW_BOOKMARKS;
+  return value >= CrossPointSettings::LONG_MENU_ZOOM_IMAGE && value <= CrossPointSettings::LONG_MENU_VIEW_CLIPPINGS;
 }
 }  // namespace
 

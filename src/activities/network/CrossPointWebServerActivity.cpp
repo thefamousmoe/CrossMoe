@@ -10,6 +10,7 @@
 
 #include <cstddef>
 
+#include "CrossPointSettings.h"
 #include "CrossPointState.h"
 #include "FilenameFontSystem.h"
 #include "MappedInputManager.h"
@@ -94,6 +95,23 @@ void CrossPointWebServerActivity::onEnter() {
   if (hasInitialNetworkMode) {
     onNetworkModeSelected(initialNetworkMode);
     return;
+  }
+
+  if (!showMenu) {
+    switch (SETTINGS.fileTransferDefault) {
+      case CrossPointSettings::FILE_TRANSFER_DEFAULT_JOIN:
+        onNetworkModeSelected(NetworkMode::JOIN_NETWORK);
+        return;
+      case CrossPointSettings::FILE_TRANSFER_DEFAULT_CALIBRE:
+        onNetworkModeSelected(NetworkMode::CONNECT_CALIBRE);
+        return;
+      case CrossPointSettings::FILE_TRANSFER_DEFAULT_HOTSPOT:
+        onNetworkModeSelected(NetworkMode::CREATE_HOTSPOT);
+        return;
+      case CrossPointSettings::FILE_TRANSFER_DEFAULT_ASK:
+      default:
+        break;
+    }
   }
 
   // Launch network mode selection subactivity
